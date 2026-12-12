@@ -24,13 +24,31 @@ def test_cli_dispatch(monkeypatch):
   calls = []
   monkeypatch.setitem(cli.STEP_HANDLERS, "scan", calls.append)
   monkeypatch.setenv("CURATOR_OPENSUBTITLES_API_KEY", "from-env")
-  cli.main("curator", "", ["scan", "/media", "--sub-lang", "PT-br"])
+  cli.main("curator", "", ["scan", "/media", "--subs", "PT-br"])
   args = calls[0]
-  assert (args.root, args.sub_lang) == ("/media", "pt-BR")
+  assert (args.root, args.subs) == ("/media", "pt-BR")
   assert args.opensubtitles_api_key == "from-env"
-  assert args.season_threshold == 8
-  assert (args.subs_dir, args.art_dir) == ("tmp/subtitles", "tmp/art")
-  assert not (args.no_subs or args.no_art)
+  assert args.tmdb_api_key is None
+  assert not args.art
+
+
+def test_downloads_are_opt_in():
+  args = cli_args("scan", "r")
+  assert (args.art, args.subs) == (False, None)
+  args = cli_args("scan", "r", "--art", "--subs")
+  assert (args.art, args.subs) == (True, "en")
+  with pytest.raises(SystemExit):
+    cli_args("scan", "r", "--subs", "english")
+
+
+@pytest.mark.parametrize("flag", [
+    "--no-art", "--no-subs", "--sub-lang", "--art-dir", "--subs-dir",
+    "--art-fn", "--no-tvmaze", "--no-musicbrainz", "--season-threshold",
+    "--tmdb-api-key", "--musicbrainz-contact", "--opensubtitles-api-key",
+])
+def test_removed_scan_flags(flag):
+  with pytest.raises(SystemExit):
+    cli_args("scan", "r", flag, "x")
 
 
 def test_scan_fields_arg():

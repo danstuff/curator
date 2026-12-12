@@ -121,8 +121,6 @@ def tmdb_movie(title, year, api_key, series=None):
 def show_episodes(show, args, cache, show_dir=None):
   """{(season, episode): title} for `show`, or None. `show_dir`'s
   videos pick between same-named shows."""
-  if args.no_tvmaze:
-    return None
   result = cached(
       cache, ("tvmaze", show),
       lambda: tvmaze_episodes(show, local_episodes(show_dir)),

@@ -1,7 +1,6 @@
 """Album art: `scan` downloads it to tmp/art, mirroring root; `apply`
 copies it into root."""
 
-import argparse
 import io
 import shutil
 from pathlib import Path
@@ -16,13 +15,14 @@ except ImportError:
 from common.cli import DEFAULT_TMP_DIR
 from common.files import iter_queued_files
 from common.http import TIMEOUT, USER_AGENT
-from common.ui import missing_package, report, warn
+from common.ui import missing_package, note, report, warn
 
 from .music import album_identity, album_song_count
-from .musicbrainz import configure_musicbrainz, find_release_id
+from .musicbrainz import CONTACT_ENV, configure_musicbrainz, find_release_id
 
-DEFAULT_ART_DIR = str(Path(DEFAULT_TMP_DIR) / "art")
-ALBUM_ART_FILENAME = "album.jpg"
+ART_DIR = str(Path(DEFAULT_TMP_DIR) / "art")
+# Albums that already have this file are skipped.
+ART_FILENAME = "album.jpg"
 ALBUM_ART_SIZE = (300, 300)
 COVER_ART_ARCHIVE_FRONT_URL = (
     "https://coverartarchive.org/release/{mbid}/front"
@@ -43,23 +43,6 @@ def image_format(filename):
   or None if it can't write that extension."""
   fmt = Image.registered_extensions().get(Path(filename).suffix.lower())
   return fmt if fmt in Image.SAVE else None
-
-
-def art_filename(text):
-  """argparse type: a plain filename Pillow can save, e.g.
-  cover.png."""
-  name = text.strip()
-  if not name or Path(name).name != name:
-    raise argparse.ArgumentTypeError(
-        f"{text!r} isn't a plain filename (e.g. cover.jpg)")
-  suffix = Path(name).suffix
-  if not suffix:
-    raise argparse.ArgumentTypeError(
-        f"{text!r} has no image extension (e.g. cover.jpg)")
-  if Image is not None and image_format(name) is None:
-    raise argparse.ArgumentTypeError(
-        f"can't save {suffix!r} images; try .jpg or .png")
-  return name
 
 
 def save_album_art(image_bytes, dest_path):
@@ -97,6 +80,9 @@ def download_album_art(artist_name, album_name, dest_dir, filename,
 
 def album_art_available(contact):
   """True if album art can be downloaded; notes why not otherwise."""
+  if not contact:
+    note(f"no ${CONTACT_ENV} -- can't download album art.")
+    return False
   if not configure_musicbrainz(contact):
     missing_package(
         "musicbrainzngs", "musicbrainzngs", "can't download album art.",

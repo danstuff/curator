@@ -21,13 +21,16 @@ def videos(count):
     (1, (MOVIE, EPISODE)), (8, (MOVIE, EPISODE)), (9, (EPISODE, MOVIE)),
 ])
 def test_lookup_order_threshold(count, order):
-  args = cli_args("scan", "r")
-  assert scan.lookup_order(videos(count), args) == order
+  assert scan.lookup_order(videos(count), 8) == order
 
 
-def test_lookup_order_custom_threshold():
-  args = cli_args("scan", "r", "--season-threshold", "2")
-  assert scan.lookup_order(videos(3), args) == (EPISODE, MOVIE)
+def test_season_threshold_env(monkeypatch):
+  assert scan.season_threshold() == 8
+  monkeypatch.setenv("CURATOR_SEASON_THRESHOLD", " 2 ")
+  assert scan.season_threshold() == 2
+  monkeypatch.setenv("CURATOR_SEASON_THRESHOLD", "-1")
+  with pytest.raises(SystemExit, match="whole number"):
+    scan.season_threshold()
 
 
 @pytest.mark.parametrize("matched, total, expected", [
@@ -116,7 +119,7 @@ def test_scan_mixed_library(tmp_path, monkeypatch, answer, capsys):
   monkeypatch.setattr(lookups, "tvmaze_episodes", lambda show, local: (
       (show, titles) if show == "Show" else None))
   queue = tmp_path / "q.yml"
-  scan.run_scan(scan_args(root, queue, tvmaze=True))
+  scan.run_scan(scan_args(root, queue))
   entries = load_queue(queue)
   types = {file: fields["type"] for file, fields in entries.items()}
   assert types["Music/Artist/Album/01 - One.mp3"] == "song"

@@ -4,11 +4,13 @@ media folder holds, and queue its changes.
 Each folder directly holding media is scanned as a unit. Mostly audio:
 an album, its parent folder the artist. Mostly video: a season of a
 show (its parent folder the show) or a series of movies. Folders with
-more than --season-threshold videos are tried as a season on TVmaze
+more than $CURATOR_SEASON_THRESHOLD videos are tried as a season on TVmaze
 first, then as movies on TMDB; smaller folders the other way round.
 A lookup fails if it matches fewer than MIN_MATCHED_FRACTION of the
 folder's videos."""
 
+import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -22,19 +24,21 @@ from common.queue import (
 from common.text import should_replace
 from common.ui import missing_package, note, warn
 
-from .art import queue_album_art
+from .art import ART_DIR, ART_FILENAME, queue_album_art
 from .kinds import EPISODE, MOVIE, is_audio, is_video, with_type
 from .library import AUDIO, folder_media, iter_media_folders
 from .lookups import match_episode, match_movie, show_episodes
 from .music import QUEUE_FIELDS as SONG_FIELDS
 from .music import album_group_key, compute_scan_change
-from .musicbrainz import configure_musicbrainz
-from .subtitles import queue_subtitles, subtitle_setup
+from .lookups import TMDB_KEY_ENV
+from .musicbrainz import CONTACT_ENV, configure_musicbrainz
+from .subtitles import SUBTITLES_DIR, queue_subtitles, subtitle_setup
 from .video import (
     EPISODE_FIELDS, INT_FIELDS, MOVIE_FIELDS, guess_episode, guess_movie,
     read_tags,
 )
 
+SEASON_THRESHOLD_ENV = "CURATOR_SEASON_THRESHOLD"
 DEFAULT_SEASON_THRESHOLD = 8
 # A lookup must match at least this share of a folder's videos.
 MIN_MATCHED_FRACTION = 0.5
@@ -50,6 +54,7 @@ class ScanState:
   root: Path
   args: Any
   read_videos: bool
+  season_threshold: int = DEFAULT_SEASON_THRESHOLD
   cache: dict = field(default_factory=dict)
   # Album folders and (video, kind) pairs scanned, for art/subtitles.
   albums: list = field(default_factory=list)
@@ -86,9 +91,22 @@ def movies_fit(videos, state):
   return mostly_matched(matched, len(videos))
 
 
-def lookup_order(videos, args):
-  """(first, second) kinds to try for a folder of `videos`."""
-  if len(videos) > args.season_threshold:
+def season_threshold():
+  """$CURATOR_SEASON_THRESHOLD, else DEFAULT_SEASON_THRESHOLD. Exits
+  if it isn't a whole number."""
+  text = os.environ.get(SEASON_THRESHOLD_ENV, "").strip()
+  if not text:
+    return DEFAULT_SEASON_THRESHOLD
+  if not text.isdigit():
+    sys.exit(f"Error: ${SEASON_THRESHOLD_ENV} must be a whole number, "
+             f"not {text!r}.")
+  return int(text)
+
+
+def lookup_order(videos, threshold):
+  """(first, second) kinds to try for a folder of `videos`: seasons
+  first if there are more than `threshold`."""
+  if len(videos) > threshold:
     return EPISODE, MOVIE
   return MOVIE, EPISODE
 
@@ -102,7 +120,7 @@ def video_kind(folder, videos, state):
   """EPISODE or MOVIE: the first kind in lookup_order whose lookup
   fits most of `videos`, else (warned) the first one tried. Without
   lookups, just the first one."""
-  order = lookup_order(videos, state.args)
+  order = lookup_order(videos, state.season_threshold)
   if not needs_lookups(state.args):
     return order[0]
   fits = {
@@ -266,11 +284,13 @@ def iter_groups(state, subfolder=None):
 def note_missing_services(args):
   """Note which lookups are unavailable. Returns whether ffmpeg is
   available to read video tags."""
-  if not configure_musicbrainz(args.musicbrainz_contact):
+  if not args.musicbrainz_contact:
+    note(f"no ${CONTACT_ENV} -- skipping MusicBrainz lookups.")
+  elif not configure_musicbrainz(args.musicbrainz_contact):
     missing_package("musicbrainzngs", "musicbrainzngs",
                     "music lookups disabled.")
   if not args.tmdb_api_key:
-    note("no TMDB API key -- movie titles come from filenames.")
+    note(f"no ${TMDB_KEY_ENV} -- movie titles come from filenames.")
   if not ffmpeg_available():
     note("ffmpeg not found -- can't read video tags, skipping videos.")
     return False
@@ -280,25 +300,28 @@ def note_missing_services(args):
 def download_extras(state, subtitles):
   """Queue album art and subtitles for what was scanned."""
   args = state.args
-  if state.albums and not (args.no_art or args.fields):
-    queue_album_art(state.root, args.art_dir, args.art_fn,
+  if state.albums and args.art and not args.fields:
+    queue_album_art(state.root, ART_DIR, ART_FILENAME,
                     args.musicbrainz_contact, state.albums)
   if subtitles and state.videos:
-    queue_subtitles(state.root, *subtitles, args.subs_dir, state.videos)
+    queue_subtitles(state.root, *subtitles, SUBTITLES_DIR, state.videos)
 
 
 def run_scan(args):
   """Queue changes for every media file under root, then download
   album art and subtitles. A group with any change is queued whole.
   With --only, only its files are scanned, and all are queued."""
+  threshold = season_threshold()
   read_videos = note_missing_services(args)
   if args.fields:
-    note(f"only scanning {', '.join(args.fields)}.")
-  # Checked first, so a bad --sub-lang fails before the slow part.
+    note(f"only scanning {', '.join(args.fields)}; not downloading art "
+         f"or subtitles.")
+  # Checked first, so a bad --subs language fails before the slow part.
   subtitles = None
-  if read_videos and not (args.no_subs or args.fields):
+  if read_videos and args.subs and not args.fields:
     subtitles = subtitle_setup(args)
-  state = ScanState(Path(args.root).absolute(), args, read_videos)
+  state = ScanState(Path(args.root).absolute(), args, read_videos,
+                    threshold)
   subfolder = resolve_subfolder(state.root, args.subfolder)
   if subfolder:
     note(f"only scanning {subfolder.relative_to(state.root)}.")

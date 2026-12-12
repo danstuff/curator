@@ -5,6 +5,7 @@ from argparse import Namespace
 import pytest
 
 from media import apply, checks, music, rename, transcode
+from media.art import ART_DIR
 
 from conftest import cli_args, make_audio, needs_ffmpeg, write_queue
 
@@ -54,14 +55,11 @@ def test_apply_writes_tags_and_art(tmp_path):
       "  tracknumber: 1\n",
       encoding="utf-8",
   )
-  art_dir = tmp_path / "art"
+  art_dir = tmp_path / ART_DIR
   for album in ("Artist A/Album", "Skip/Album", "Nobody/Album"):
     (art_dir / album).mkdir(parents=True)
     (art_dir / album / "art.jpg").write_bytes(b"jpeg")
-  apply.run_apply(cli_args(
-      "apply", root, queue, "--art-dir", art_dir,
-      "--subs-dir", tmp_path / "subtitles",
-  ))
+  apply.run_apply(cli_args("apply", root, queue))
   tags = read_tags(root / "Artist A" / "Album" / "01 - one.mp3")
   assert tags == {
       "album": "Album", "artist": "Artist A, Guest", "genre": "Rock",
@@ -190,14 +188,11 @@ def test_dry_runs_change_nothing(tmp_path, capsys):
   queue = tmp_path / "q.yml"
   queue.write_text(f"# root: {root.resolve()}\n"
                    "Artist A/Album/01 - one.mp3: {title: New}\n")
-  art_dir = tmp_path / "art" / "Artist A" / "Album"
+  art_dir = tmp_path / ART_DIR / "Artist A" / "Album"
   art_dir.mkdir(parents=True)
   (art_dir / "art.jpg").write_bytes(b"jpeg")
 
-  apply.run_apply(cli_args(
-      "apply", root, queue, "--art-dir", tmp_path / "art",
-      "--subs-dir", tmp_path / "subtitles", "--dry-run",
-  ))
+  apply.run_apply(cli_args("apply", root, queue, "--dry-run"))
   transcode.run_normalize(Namespace(root=str(root), lufs=-16.0, dry_run=True,
                               subfolder=None))
   transcode.run_convert(Namespace(root=str(root), from_ext="mp3",

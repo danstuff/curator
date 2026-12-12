@@ -182,8 +182,9 @@ def recognize_via_musicbrainz_text(artist_name, album_name,
 
 
 def album_songs(artist_name, album_name, args, cache, song_count=None):
-  """MusicBrainz's song map for an album (cached), or None."""
-  if not musicbrainzngs or args.no_musicbrainz:
+  """MusicBrainz's song map for an album (cached), or None if
+  MusicBrainz isn't installed or there's no contact to send it."""
+  if not musicbrainzngs or not args.musicbrainz_contact:
     return None
   return cached(
       cache, (artist_name, album_name),

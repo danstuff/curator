@@ -1,24 +1,27 @@
 """curator's command line: one subcommand per step."""
 
+import argparse
 import os
 
 from common.cli import (
     SCAN_SUBFOLDER_HELP, SCANNED_ROOT_HELP, add_check_parser,
-    add_convert_parser, add_dir_arg, add_dry_run_arg, add_fields_arg,
+    add_convert_parser, add_dry_run_arg, add_fields_arg,
     add_queue_arg, add_root_arg, add_subfolder_arg, build_parser, run_step,
 )
 
 from .apply import run_apply
-from .art import ALBUM_ART_FILENAME, DEFAULT_ART_DIR, art_filename
+from .art import ART_DIR
 from .checks import run_check
 from .lookups import TMDB_KEY_ENV
 from .music import QUEUE_FIELDS as SONG_FIELDS
 from .musicbrainz import CONTACT_ENV
 from .rename import DEFAULT_SEASON_FOLDER, run_rename
-from .scan import DEFAULT_SEASON_THRESHOLD, run_scan
+from .scan import (
+    DEFAULT_SEASON_THRESHOLD, SEASON_THRESHOLD_ENV, run_scan,
+)
 from .subtitles import (
-    API_KEY_ENV, DEFAULT_SUBTITLES_DIR, PASSWORD_ENV, USERNAME_ENV,
-    subtitle_language,
+    API_KEY_ENV, DEFAULT_SUB_LANG, PASSWORD_ENV, SUBTITLES_DIR,
+    USERNAME_ENV, subtitle_language,
 )
 from .transcode import DEFAULT_LUFS, run_convert, run_normalize
 from .video import EPISODE_FIELDS, MOVIE_FIELDS
@@ -30,81 +33,54 @@ ROOT_HELP = "Root folder of the media library, at any depth."
 SUBFOLDER_EXAMPLE = '"Music/Eagles" or "TV/Futurama/Season 02"'
 
 
-def env_arg(subparser, flag, env_name, help_text):
-  """A `flag` option defaulting to $`env_name`."""
-  subparser.add_argument(
-      flag, default=os.environ.get(env_name),
-      help=f"{help_text} (default: ${env_name})",
-  )
+SCAN_EPILOG = f"""\
+environment variables:
+  {CONTACT_ENV}  your email/URL, required by MusicBrainz
+                               (no MusicBrainz lookups or art without it)
+  {TMDB_KEY_ENV}         TMDB API key, for movie lookups
+  {API_KEY_ENV}  OpenSubtitles API key, for --subs
+  {USERNAME_ENV} / _PASSWORD  optional OpenSubtitles
+                               login, for a higher download quota
+  {SEASON_THRESHOLD_ENV}     folders with more than this many videos
+                               are tried as a TV season before movies
+                               (default: {DEFAULT_SEASON_THRESHOLD})
+"""
 
 
-def add_lookup_args(scan_p):
-  env_arg(scan_p, "--musicbrainz-contact", CONTACT_ENV,
-          "Contact email/URL MusicBrainz requires")
-  scan_p.add_argument(
-      "--no-musicbrainz", action="store_true",
-      help="Skip MusicBrainz; only folder names and filename track "
-           "numbers are used for music.",
-  )
-  env_arg(scan_p, "--tmdb-api-key", TMDB_KEY_ENV,
-          "TMDB API key for movie lookups")
-  scan_p.add_argument(
-      "--no-tvmaze", action="store_true",
-      help="Don't look episodes up on TVmaze.",
-  )
-  scan_p.add_argument(
-      "--season-threshold", type=int, default=DEFAULT_SEASON_THRESHOLD,
-      metavar="N",
-      help="Folders with more than N videos are tried as a TV season "
-           "before a movie series; others the other way round "
-           "(default: %(default)s)",
-  )
-
-
-def add_album_art_args(scan_p):
-  scan_p.add_argument(
-      "--no-art", action="store_true", help="Don't download album art.",
-  )
-  add_dir_arg(scan_p, "--art-dir", DEFAULT_ART_DIR,
-              "Where to save downloaded album art")
-  scan_p.add_argument(
-      "--art-fn", default=ALBUM_ART_FILENAME, type=art_filename,
-      help="Album art filename; its extension sets the image format, "
-           "and albums that already have it are skipped "
-           "(default: %(default)s)",
-  )
-
-
-def add_subtitle_args(scan_p):
-  scan_p.add_argument(
-      "--no-subs", action="store_true", help="Don't download subtitles.",
-  )
-  scan_p.add_argument(
-      "--sub-lang", default="en", type=subtitle_language,
-      help="Subtitle language as OpenSubtitles codes it, e.g. fr or "
-           "pt-BR (default: %(default)s)",
-  )
-  add_dir_arg(scan_p, "--subs-dir", DEFAULT_SUBTITLES_DIR,
-              "Where to save downloaded subtitles")
-  env_arg(scan_p, "--opensubtitles-api-key", API_KEY_ENV,
-          "OpenSubtitles API key")
-  env_arg(scan_p, "--opensubtitles-username", USERNAME_ENV,
-          "Optional OpenSubtitles login")
-  env_arg(scan_p, "--opensubtitles-password", PASSWORD_ENV,
-          "OpenSubtitles login password")
+def env_settings():
+  """Scan settings read only from environment variables."""
+  env = os.environ.get
+  return {
+      "musicbrainz_contact": env(CONTACT_ENV),
+      "tmdb_api_key": env(TMDB_KEY_ENV),
+      "opensubtitles_api_key": env(API_KEY_ENV),
+      "opensubtitles_username": env(USERNAME_ENV),
+      "opensubtitles_password": env(PASSWORD_ENV),
+  }
 
 
 def add_scan_args(subparsers):
   scan_p = subparsers.add_parser(
       "scan", help="Look up metadata; queue changes, art and subtitles.",
+      epilog=SCAN_EPILOG,
+      formatter_class=argparse.RawDescriptionHelpFormatter,
   )
   add_root_arg(scan_p, ROOT_HELP)
   add_queue_arg(scan_p, "Where to write queued changes")
   add_fields_arg(scan_p, ALL_FIELDS, "art/subtitle downloading")
   add_subfolder_arg(scan_p, SUBFOLDER_EXAMPLE, SCAN_SUBFOLDER_HELP)
-  add_lookup_args(scan_p)
-  add_album_art_args(scan_p)
-  add_subtitle_args(scan_p)
+  scan_p.add_argument(
+      "--art", action="store_true",
+      help=f"Download missing album art to {ART_DIR}.",
+  )
+  scan_p.add_argument(
+      "--subs", nargs="?", const=DEFAULT_SUB_LANG, metavar="LANG",
+      type=subtitle_language,
+      help=f"Download missing subtitles to {SUBTITLES_DIR}, in LANG as "
+           f"OpenSubtitles codes it, e.g. fr or pt-BR (default: "
+           f"{DEFAULT_SUB_LANG}).",
+  )
+  scan_p.set_defaults(**env_settings())
 
 
 def add_apply_args(subparsers):
@@ -113,10 +89,6 @@ def add_apply_args(subparsers):
   )
   add_root_arg(apply_p, SCANNED_ROOT_HELP)
   add_queue_arg(apply_p, "Queue file to apply")
-  add_dir_arg(apply_p, "--art-dir", DEFAULT_ART_DIR,
-              "Where scan saved album art")
-  add_dir_arg(apply_p, "--subs-dir", DEFAULT_SUBTITLES_DIR,
-              "Where scan saved subtitles")
   add_dry_run_arg(apply_p)
 
 

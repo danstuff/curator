@@ -95,8 +95,8 @@ def test_scan_leaves_disagreeing_episode(tmp_path, monkeypatch, capsys):
       show, {(1, 1): "Piotr Adamczyk/Daria Zawiałow"},
   ))
   queue = tmp_path / "changes.yml"
-  scan.run_scan(scan_args(root, queue, "--season-threshold", "0",
-                          tvmaze=True))
+  monkeypatch.setenv("CURATOR_SEASON_THRESHOLD", "0")
+  scan.run_scan(scan_args(root, queue))
   assert "TVmaze's S01E01 is 'Piotr Adamczyk/Daria Zawiałow', not " \
       "'George Carlin'" in capsys.readouterr().err
   # Listed as unknown (None), so apply leaves it alone.
@@ -120,7 +120,7 @@ def test_scan_queues_whole_season(tmp_path, monkeypatch):
              (1, 2): "Diversity Day"},
   ))
   queue = tmp_path / "changes.yml"
-  scan.run_scan(scan_args(root, queue, tvmaze=True))
+  scan.run_scan(scan_args(root, queue))
   assert set(load_queue(queue)) == {
       "Show/Season 1/01 - Pilot.mkv", "Show/Season 1/02 - Diversity.mkv",
   }
@@ -141,7 +141,7 @@ def test_scan_subfolder_queues_every_video_in_it(tmp_path, monkeypatch):
   queue = tmp_path / "changes.yml"
 
   def scan_only(subfolder):
-    scan.run_scan(scan_args(root, queue, "--only", subfolder, tvmaze=True))
+    scan.run_scan(scan_args(root, queue, "--only", subfolder))
     return set(load_queue(queue))
 
   # Already correct, but still queued.
@@ -228,8 +228,7 @@ def test_scan_and_apply(tmp_path, monkeypatch):
       show, {(1, 2): "Diversity Day"},
   ))
   queue = tmp_path / "changes.yml"
-  args = scan_args(root, queue, "--subs-dir", tmp_path / "subtitles",
-                   "--art-dir", tmp_path / "art", tvmaze=True)
+  args = scan_args(root, queue)
   scan.run_scan(args)
   entries = load_queue(queue)
   movie = {"type": "movie", "series": "Heat", "title": "Heat",
@@ -242,10 +241,7 @@ def test_scan_and_apply(tmp_path, monkeypatch):
       "Heat/Heat (1995).mp4": movie,
       "Show/Season 1/02 - Diversity.mkv": episode_fields,
   }
-  apply.run_apply(cli_args(
-      "apply", root, queue, "--subs-dir", tmp_path / "subtitles",
-      "--art-dir", tmp_path / "art",
-  ))
+  apply.run_apply(cli_args("apply", root, queue))
   episode = root / "Show" / "Season 1" / "02 - Diversity.mkv"
   assert video.read_tags(episode)["title"] == "Diversity Day"
   scan.run_scan(args)
@@ -414,11 +410,13 @@ def test_write_tags_warns_about_unsupported_fields(tmp_path, capsys):
 
 
 @needs_ffmpeg
-def test_scan_without_tvmaze_uses_filename(tmp_path, capsys):
+def test_scan_without_tvmaze_match_uses_filename(tmp_path, monkeypatch,
+                                                 capsys):
   root = tmp_path / "root"
   make_video(root / "Show" / "Season 3" / "S03E07 - Seven.mkv")
   queue = tmp_path / "q.yml"
-  scan.run_scan(scan_args(root, queue, "--season-threshold", "0"))
+  monkeypatch.setenv("CURATOR_SEASON_THRESHOLD", "0")
+  scan.run_scan(scan_args(root, queue))
   assert "No TVmaze match found" in capsys.readouterr().err
   assert load_queue(queue) == {"Show/Season 3/S03E07 - Seven.mkv": {
       "type": "episode", "show": "Show", "season": 3, "episode": 7,
@@ -437,10 +435,7 @@ def test_dry_runs_change_nothing(tmp_path, capsys):
   queue.write_text(f"# root: {root.resolve()}\n"
                    "Heat/m.mkv: {series: Heat, title: Heat, year: 1995}\n")
 
-  apply.run_apply(cli_args(
-      "apply", root, queue, "--dry-run",
-      "--subs-dir", tmp_path / "subtitles", "--art-dir", tmp_path / "art",
-  ))
+  apply.run_apply(cli_args("apply", root, queue, "--dry-run"))
   transcode.run_convert(Namespace(root=str(root), from_ext="mkv", to_ext="mp4",
                             dry_run=True, subfolder=None))
   rename.run_rename(cli_args("rename", root, "--movies", "%title",

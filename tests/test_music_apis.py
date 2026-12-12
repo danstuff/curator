@@ -1,7 +1,6 @@
 """MusicBrainz and Cover Art Archive code, with every
 network call faked out."""
 
-import argparse
 import io
 from argparse import Namespace
 from pathlib import Path
@@ -12,20 +11,17 @@ import pytest
 from common.queue import load_queue
 from media import art, checks, music, musicbrainz, scan
 
-from conftest import cli_args, make_audio, needs_ffmpeg
+from conftest import make_audio, needs_ffmpeg, scan_args
+from media.art import ART_DIR, ART_FILENAME
 
 CONTACT = "me@example.com"
 
 
-def music_scan_args(root, queue, *extra, musicbrainz=False, art=False):
-  """`scan` arguments for a music library, MusicBrainz and art off
-  unless asked for."""
-  flags = ["--no-subs", "--no-tvmaze", "--musicbrainz-contact", CONTACT]
-  if not musicbrainz:
-    flags.append("--no-musicbrainz")
-  if not art:
-    flags.append("--no-art")
-  return cli_args("scan", root, queue, *flags, *extra)
+def music_scan_args(root, queue, *extra, musicbrainz=False):
+  """`scan` arguments for a music library; MusicBrainz is off unless
+  asked for, as without $CURATOR_MUSICBRAINZ_CONTACT."""
+  contact = CONTACT if musicbrainz else None
+  return scan_args(root, queue, *extra, musicbrainz_contact=contact)
 
 RELEASE = {"release": {
     "release-group": {"id": "group-1"},
@@ -218,7 +214,7 @@ def test_find_release_prefers_closest_track_count(fake_mb):
 def test_locate_song(fake_mb, filename_track, filename_title,
                       expected):
   song_map = musicbrainz.album_songs(
-      "Artist A", "Album", Namespace(no_musicbrainz=False), {},
+      "Artist A", "Album", Namespace(musicbrainz_contact=CONTACT), {},
   )
   assert musicbrainz.locate_song(
       song_map, filename_track, filename_title) == expected
@@ -226,12 +222,12 @@ def test_locate_song(fake_mb, filename_track, filename_title,
 
 def test_album_songs_cached_and_optional(fake_mb):
   cache = {}
-  args = Namespace(no_musicbrainz=False)
+  args = Namespace(musicbrainz_contact=CONTACT)
   musicbrainz.album_songs("A", "B", args, cache)
   musicbrainz.album_songs("A", "B", args, cache)
   assert fake_mb.searches == [("A", "B")]
   assert musicbrainz.album_songs(
-      "A", "B", Namespace(no_musicbrainz=True), {}) is None
+      "A", "B", Namespace(musicbrainz_contact=None), {}) is None
 
 
 def test_apply_song_match():
@@ -266,17 +262,14 @@ def test_scan_queues_musicbrainz_changes_and_art(fake_mb, monkeypatch,
   make_audio(root / "Artist A" / "Album" / "02 - second.mp3",
              "-metadata", "title=old")
   queue = tmp_path / "q.yml"
-  art_dir = tmp_path / "art"
-  scan.run_scan(music_scan_args(
-      root, queue, "--art-dir", art_dir, "--art-fn", "art.jpg",
-      musicbrainz=True, art=True,
-  ))
+  art_dir = tmp_path / ART_DIR
+  scan.run_scan(music_scan_args(root, queue, "--art", musicbrainz=True))
   assert load_queue(queue) == {"Artist A/Album/02 - second.mp3": {
       "type": "song", "album": "Album", "artist": "Artist A, Guest",
       "genre": "Hip Hop",
       "title": "Second Song", "tracknumber": 2,
   }}
-  assert (art_dir / "Artist A" / "Album" / "art.jpg").exists()
+  assert (art_dir / "Artist A" / "Album" / ART_FILENAME).exists()
 
 
 @needs_ffmpeg
@@ -288,10 +281,9 @@ def test_scan_only_queues_given_fields(fake_mb, monkeypatch, tmp_path):
   make_audio(root / "Artist A" / "Album" / "01 - first song.mp3",
              "-metadata", "title=First Song", "-metadata", "genre=Rock")
   queue = tmp_path / "q.yml"
-  art_dir = tmp_path / "art"
+  art_dir = tmp_path / ART_DIR
   scan.run_scan(music_scan_args(
-      root, queue, "--art-dir", art_dir, "--art-fn", "art.jpg",
-      "--fields", "genre,title", musicbrainz=True, art=True,
+      root, queue, "--art", "--fields", "genre,title", musicbrainz=True,
   ))
   assert load_queue(queue) == {
       "Artist A/Album/01 - first song.mp3": {
@@ -462,7 +454,7 @@ def test_queue_album_art_skips_albums_with_art(fake_mb, monkeypatch,
   (root / "A" / "Has Art").mkdir(parents=True)
   (root / "A" / "Has Art" / "art.jpg").write_bytes(b"mine")
   (root / "A" / "No Art").mkdir(parents=True)
-  art_dir = tmp_path / "art"
+  art_dir = tmp_path / ART_DIR
   art.queue_album_art(root, art_dir, "art.jpg", "me@example.com", [
       root / "A" / "Has Art", root / "A" / "No Art",
   ])
@@ -475,28 +467,14 @@ def test_apply_album_art_keeps_existing(tmp_path, capsys):
   root = tmp_path / "root"
   for album in ("Has Art", "No Art"):
     (root / "A" / album).mkdir(parents=True)
-    queued = tmp_path / "art" / "A" / album / "art.jpg"
+    queued = tmp_path / ART_DIR / "A" / album / "art.jpg"
     queued.parent.mkdir(parents=True)
     queued.write_bytes(b"new")
   (root / "A" / "Has Art" / "art.jpg").write_bytes(b"mine")
-  assert art.apply_album_art(root, tmp_path / "art") == 1
+  assert art.apply_album_art(root, tmp_path / ART_DIR) == 1
   assert (root / "A" / "Has Art" / "art.jpg").read_bytes() == b"mine"
   assert (root / "A" / "No Art" / "art.jpg").read_bytes() == b"new"
   assert "Keeping existing album art" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize("name", ["art.jpg", "cover.PNG", "folder.webp"])
-def test_art_filename_accepts(name):
-  assert art.art_filename(name) == name
-
-
-@pytest.mark.parametrize("name, error", [
-    ("dir/art.jpg", "plain filename"), ("", "plain filename"),
-    ("cover", "no image extension"), ("cover.xyz", "can't save '.xyz'"),
-])
-def test_art_filename_rejects(name, error):
-  with pytest.raises(argparse.ArgumentTypeError, match=error):
-    art.art_filename(name)
 
 
 @pytest.mark.parametrize("name, fmt", [
@@ -512,17 +490,29 @@ def test_album_art_format_follows_extension(fake_mb, monkeypatch,
 
 
 @needs_ffmpeg
-def test_scan_with_custom_art_filename(fake_mb, monkeypatch,
-                                       tmp_path):
+def test_scan_art_skips_albums_with_art(fake_mb, monkeypatch, tmp_path):
   monkeypatch.setattr(art, "fetch_cover_art", lambda _id: jpeg_bytes())
   root = tmp_path / "root"
-  make_audio(root / "A" / "Has Cover" / "01 - x.mp3")
-  make_audio(root / "A" / "No Cover" / "01 - y.mp3")
-  (root / "A" / "Has Cover" / "cover.png").write_bytes(b"mine")
-  art_dir = tmp_path / "art"
-  scan.run_scan(music_scan_args(
-      root, tmp_path / "q.yml", "--art-dir", art_dir, "--art-fn",
-      "cover.png", art=True,
-  ))
+  make_audio(root / "A" / "Has Art" / "01 - x.mp3")
+  make_audio(root / "A" / "No Art" / "01 - y.mp3")
+  (root / "A" / "Has Art" / ART_FILENAME).write_bytes(b"mine")
+  scan.run_scan(music_scan_args(root, tmp_path / "q.yml", "--art",
+                                musicbrainz=True))
+  art_dir = tmp_path / ART_DIR
   assert sorted(p.relative_to(art_dir).as_posix()
-                for p in art_dir.rglob("*.*")) == ["A/No Cover/cover.png"]
+                for p in art_dir.rglob("*.*")) == [
+      f"A/No Art/{ART_FILENAME}",
+  ]
+
+
+@needs_ffmpeg
+def test_scan_art_needs_contact(fake_mb, monkeypatch, tmp_path, capsys):
+  monkeypatch.setattr(art, "fetch_cover_art", lambda _id: jpeg_bytes())
+  root = tmp_path / "root"
+  make_audio(root / "A" / "Album" / "01 - x.mp3")
+  scan.run_scan(music_scan_args(root, tmp_path / "q.yml", "--art"))
+  err = capsys.readouterr().err
+  assert "no $CURATOR_MUSICBRAINZ_CONTACT -- skipping MusicBrainz" in err
+  assert "can't download album art" in err
+  assert fake_mb.searches == []
+  assert not (tmp_path / ART_DIR).exists()

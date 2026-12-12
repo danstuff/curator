@@ -20,7 +20,8 @@ from common.ui import note, report, warn
 from .kinds import MOVIE, is_video
 from .video import guess_episode, guess_movie, read_tags, remux
 
-DEFAULT_SUBTITLES_DIR = str(Path(DEFAULT_TMP_DIR) / "subtitles")
+SUBTITLES_DIR = str(Path(DEFAULT_TMP_DIR) / "subtitles")
+DEFAULT_SUB_LANG = "en"
 API_KEY_ENV = "CURATOR_OPENSUBTITLES_API_KEY"
 USERNAME_ENV = "CURATOR_OPENSUBTITLES_USERNAME"
 PASSWORD_ENV = "CURATOR_OPENSUBTITLES_PASSWORD"
@@ -104,15 +105,11 @@ def opensubtitles_client(args):
   """An OpenSubtitles client, logged in if credentials are set, or
   None if there's no API key."""
   if not args.opensubtitles_api_key:
-    note(
-        "no OpenSubtitles API key (--opensubtitles-api-key or "
-        f"${API_KEY_ENV}) -- not downloading subtitles."
-    )
+    note(f"no ${API_KEY_ENV} -- not downloading subtitles.")
     return None
   client = OpenSubtitles(args.opensubtitles_api_key)
-  username = getattr(args, "opensubtitles_username", None)
-  if username:
-    client.login(username, args.opensubtitles_password)
+  if args.opensubtitles_username:
+    client.login(args.opensubtitles_username, args.opensubtitles_password)
   return client
 # ISO 639-1 -> ISO 639-2 codes (first is written; any is recognized).
 LANGUAGE_CODES = {
@@ -353,11 +350,11 @@ def verified_language(client, lang):
 
 def subtitle_setup(args):
   """(client, language) for downloading subtitles, or None if
-  there's no API key. Exits on an unsupported --sub-lang."""
+  there's no API key. Exits on an unsupported --subs language."""
   client = opensubtitles_client(args)
   if client is None:
     return None
-  return client, verified_language(client, args.sub_lang)
+  return client, verified_language(client, args.subs)
 
 
 def queue_subtitles(root, client, lang, subtitles_dir, videos):

@@ -24,6 +24,12 @@ def no_network(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def in_tmp_path(tmp_path, monkeypatch):
+  """Run each test from its own folder, so tmp/ lands there."""
+  monkeypatch.chdir(tmp_path)
+
+
+@pytest.fixture(autouse=True)
 def no_curator_env(monkeypatch):
   """Ignore the user's API keys and logins."""
   for name in list(os.environ):
@@ -37,15 +43,14 @@ def cli_args(*argv):
   return build_arg_parser("curator", "").parse_args([str(a) for a in argv])
 
 
-def scan_args(root, queue, *extra, tvmaze=False, musicbrainz=False):
-  """`scan` arguments plus `extra`, with downloads off, and TVmaze and
-  MusicBrainz off unless asked for (tests patch their lookups)."""
-  flags = ["--no-subs", "--no-art"]
-  if not tvmaze:
-    flags.append("--no-tvmaze")
-  if not musicbrainz:
-    flags.append("--no-musicbrainz")
-  return cli_args("scan", root, queue, *flags, *extra)
+def scan_args(root, queue, *extra, **settings):
+  """`scan` arguments plus `extra`, with env-only `settings` (e.g.
+  tmdb_api_key="k") set as $CURATOR_* would."""
+  args = cli_args("scan", root, queue, *extra)
+  for name, value in settings.items():
+    assert hasattr(args, name), name
+    setattr(args, name, value)
+  return args
 
 
 @pytest.fixture

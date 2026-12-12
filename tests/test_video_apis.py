@@ -10,6 +10,7 @@ import pytest
 from common.http import USER_AGENT
 from common.queue import load_queue
 from media import apply, lookups, scan, subtitles
+from media.subtitles import SUBTITLES_DIR
 
 from conftest import cli_args, make_video, needs_ffmpeg, scan_args
 
@@ -119,7 +120,7 @@ def test_tvmaze_episodes_picks_between_same_named_shows(
     (tmp_path / "Scrubs" / file).parent.mkdir(parents=True,
                                              exist_ok=True)
     (tmp_path / "Scrubs" / file).touch()
-  titles = lookups.show_episodes("Scrubs", Namespace(no_tvmaze=False), {},
+  titles = lookups.show_episodes("Scrubs", Namespace(), {},
                              tmp_path / "Scrubs")
   assert titles[(1, 2)] == "My Mentor"
 
@@ -132,7 +133,7 @@ def test_tvmaze_episodes_ties_go_to_tvmaze_ranking(fake_api):
 
 def test_show_episodes_warns_on_other_show(fake_api, capsys):
   api = tvmaze_api(fake_api, {1: "The Office"})
-  args = Namespace(no_tvmaze=False)
+  args = Namespace()
   cache = {}
   assert lookups.show_episodes("Office", args, cache)[(1, 1)] == "Pilot"
   assert "TVmaze matched 'The Office' for folder 'Office'" in \
@@ -143,7 +144,7 @@ def test_show_episodes_warns_on_other_show(fake_api, capsys):
 
 def test_show_episodes_ignores_unrelated_show(fake_api, capsys):
   tvmaze_api(fake_api, {1: "SNL Polska"})
-  assert lookups.show_episodes("SNL", Namespace(no_tvmaze=False), {}) is None
+  assert lookups.show_episodes("SNL", Namespace(), {}) is None
   assert "TVmaze matched 'SNL Polska' for folder 'SNL'; ignoring it" in \
       capsys.readouterr().err
 
@@ -152,7 +153,7 @@ def test_lookup_failure_is_cached_as_none(fake_api, capsys):
   def server_error(*_args):
     raise HTTPError("url", 500, "Oops", {}, None)
   api = fake_api(shows=server_error)
-  args, cache = Namespace(no_tvmaze=False), {}
+  args, cache = Namespace(), {}
   assert lookups.show_episodes("X", args, cache) is None
   assert lookups.show_episodes("X", args, cache) is None
   assert len(api.calls) == 1
@@ -244,7 +245,7 @@ def test_scan_uses_tmdb(fake_api, tmp_path):
   root = tmp_path / "root"
   make_video(root / "Harry Potter" / "Sorcerers Stone (2001).mkv")
   queue = tmp_path / "q.yml"
-  scan.run_scan(scan_args(root, queue, "--tmdb-api-key", "key"))
+  scan.run_scan(scan_args(root, queue, tmdb_api_key="key"))
   assert load_queue(queue) == {
       "Harry Potter/Sorcerers Stone (2001).mkv": {
           "type": "movie", "series": "Harry Potter",
@@ -265,10 +266,8 @@ def test_scan_only_queues_given_fields(fake_api, tmp_path):
   make_video(root / "Harry Potter" / "Sorcerers Stone (2001).mkv")
   make_video(root / "Show" / "Season 2" / "S02E05 - X.mkv")
   queue = tmp_path / "q.yml"
-  scan.run_scan(cli_args(
-      "scan", root, queue, "--tmdb-api-key", "key", "--no-tvmaze",
-      "--no-art", "--fields", "year",
-  ))
+  scan.run_scan(scan_args(root, queue, "--fields", "year", "--subs",
+                          tmdb_api_key="key"))
   assert load_queue(queue) == {
       "Harry Potter/Sorcerers Stone (2001).mkv": {
           "type": "movie", "year": 2001,
@@ -278,15 +277,15 @@ def test_scan_only_queues_given_fields(fake_api, tmp_path):
 
 
 @needs_ffmpeg
-def test_scan_only_folder_fields_skips_lookups(fake_api, tmp_path):
+def test_scan_only_folder_fields_skips_lookups(fake_api, tmp_path,
+                                               monkeypatch):
+  monkeypatch.setenv("CURATOR_SEASON_THRESHOLD", "0")
   api = fake_api()
   root = tmp_path / "root"
   make_video(root / "Show" / "Season 2" / "S02E05 - X.mkv")
   queue = tmp_path / "q.yml"
-  scan.run_scan(scan_args(
-      root, queue, "--tmdb-api-key", "key", "--season-threshold", "0",
-      "--fields", "show,season", tvmaze=True,
-  ))
+  scan.run_scan(scan_args(root, queue, "--fields", "show,season",
+                          tmdb_api_key="key"))
   assert load_queue(queue) == {
       "Show/Season 2/S02E05 - X.mkv": {
           "type": "episode", "show": "Show", "season": 2,
@@ -323,7 +322,7 @@ def test_opensubtitles_login_search_download(fake_api):
 def test_opensubtitles_client_needs_key(capsys):
   assert subtitles.opensubtitles_client(
       Namespace(opensubtitles_api_key=None)) is None
-  assert "no OpenSubtitles API key" in capsys.readouterr().err
+  assert "no $CURATOR_OPENSUBTITLES_API_KEY" in capsys.readouterr().err
 
 
 # ---------------------------------------------------------------------------
@@ -347,18 +346,12 @@ def test_find_subtitle_prefers_hash_match(fake_api, monkeypatch):
 
 
 def subtitle_scan_args(root, tmp_path, lang="en"):
-  return cli_args(
-      "scan", root, tmp_path / "q.yml", "--no-art", "--no-musicbrainz",
-      "--sub-lang", lang, "--subs-dir", tmp_path / "subtitles",
-      "--opensubtitles-api-key", "key",
-  )
+  return scan_args(root, tmp_path / "q.yml", "--subs", lang,
+                   opensubtitles_api_key="key")
 
 
 def apply_args(root, tmp_path, *extra):
-  return cli_args(
-      "apply", root, tmp_path / "q.yml", "--subs-dir",
-      tmp_path / "subtitles", "--art-dir", tmp_path / "art", *extra,
-  )
+  return cli_args("apply", root, tmp_path / "q.yml", *extra)
 
 
 LANGUAGES = {"data": [
@@ -395,7 +388,7 @@ def test_scan_downloads_subtitles(fake_api, tmp_path, capsys):
   make_video(root / "Heat" / "Heat (1995).avi")
   api = subtitle_api(fake_api)
   scan.run_scan(subtitle_scan_args(root, tmp_path))
-  subs_dir = tmp_path / "subtitles"
+  subs_dir = tmp_path / SUBTITLES_DIR
   assert (subs_dir / "Show" / "Season 2" / "S02E05 - X.en.srt"
           ).read_bytes() == SRT
   assert (subs_dir / "Heat" / "Heat (1995).en.srt").read_bytes() == SRT
@@ -456,7 +449,7 @@ def test_scan_stops_at_download_limit(fake_api, tmp_path, capsys):
       in err
   assert len(api.requests_to("/download")) == 1
   assert "0 subtitle file(s) downloaded" in out
-  assert not (tmp_path / "subtitles").exists()
+  assert not (tmp_path / SUBTITLES_DIR).exists()
 
 
 @needs_ffmpeg
@@ -467,7 +460,7 @@ def test_scan_skips_queued_subtitles(fake_api, tmp_path, capsys,
                                      queued):
   root = tmp_path / "root"
   make_video(root / "Heat" / "Heat.mkv")
-  srt = tmp_path / "subtitles" / "Heat" / queued
+  srt = tmp_path / SUBTITLES_DIR / "Heat" / queued
   srt.parent.mkdir(parents=True)
   srt.write_bytes(SRT)
   api = subtitle_api(fake_api)
@@ -486,16 +479,16 @@ def test_scan_subtitles_not_found(fake_api, tmp_path, capsys):
   out, err = capsys.readouterr()
   assert "No fr subtitles found" in err
   assert "1 not found" in out
-  assert not (tmp_path / "subtitles").exists()
+  assert not (tmp_path / SUBTITLES_DIR).exists()
 
 
 def test_orphan_subtitle_is_reported(tmp_path, capsys):
   root = tmp_path / "root"
   (root / "Heat").mkdir(parents=True)
-  srt = tmp_path / "subtitles" / "Heat" / "Gone.en.srt"
+  srt = tmp_path / SUBTITLES_DIR / "Heat" / "Gone.en.srt"
   srt.parent.mkdir(parents=True)
   srt.write_bytes(SRT)
-  assert subtitles.apply_subtitles(root, tmp_path / "subtitles", False) == 0
+  assert subtitles.apply_subtitles(root, tmp_path / SUBTITLES_DIR, False) == 0
   assert "No video for queued subtitles" in capsys.readouterr().err
 
 
@@ -537,7 +530,7 @@ def test_regional_subtitles(fake_api, tmp_path, capsys):
   assert api.calls[0][0].endswith("/infos/languages")
   assert all(c[1]["languages"] == "pt-BR"
              for c in api.requests_to("/subtitles"))
-  srt = tmp_path / "subtitles" / "Heat" / "Heat (1995).pt-BR.srt"
+  srt = tmp_path / SUBTITLES_DIR / "Heat" / "Heat (1995).pt-BR.srt"
   assert srt.read_bytes() == SRT
 
   apply.run_apply(apply_args(root, tmp_path))
