@@ -32,7 +32,7 @@ Movies/Harry Potter/Harry Potter and the Sorcerer's Stone (2001).mkv
 
 ```sh
 sudo apt install ffmpeg
-pip install pyyaml pathspec mutagen musicbrainzngs pillow
+pip install -r requirements.txt
 pip install pytest && pytest tests   # optional
 ```
 
