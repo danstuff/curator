@@ -28,7 +28,7 @@ Environment variables:
 
 | Variable | Description | Default |
 |---|---|---|
-| `CURATOR_MUSICBRAINZ_CONTACT` | Your email or URL, required by MusicBrainz. Without it, no MusicBrainz lookups or album art. | unset |
+| `CURATOR_MUSICBRAINZ_CONTACT` | Your email or URL, required by MusicBrainz. Without it, scan skips MusicBrainz lookups and album art. | unset |
 | `CURATOR_TMDB_API_KEY` | TMDB API key for movie lookups. Without it, movie titles come from filenames. | unset |
 | `CURATOR_OPENSUBTITLES_API_KEY` | OpenSubtitles API key, needed for `scan --subs`. | unset |
 | `CURATOR_OPENSUBTITLES_USERNAME` / `_PASSWORD` | Optional OpenSubtitles login, for a higher daily download quota. | unset |
@@ -45,22 +45,14 @@ curator apply /library              # write the queued metadata to /library
 
 ### Scan
 
-`curator scan <root> [queue]` walks the library and treats each folder
-holding media as a group:
+`curator scan <root> [queue]` walks the library and fetches metadata for
+songs, TV shows, and movies using MusicBrainz, TVmaze, and TMDB,
+respectively.
 
-- **Mostly audio:** an album, its parent folder the artist. Songs are
-  looked up on MusicBrainz.
-- **Mostly video, more than `$CURATOR_SEASON_THRESHOLD` files:** a TV
-  season, its parent folder the show. Tried on TVmaze first, then as a
-  movie series on TMDB.
-- **Mostly video, fewer files:** a movie series, tried on TMDB first,
-  then TVmaze.
-
-A lookup that matches fewer than half a folder's videos counts as a
-miss. Changes are written to a YAML queue (default `tmp/changes.yml`,
+Changes are written to a YAML queue (default `tmp/changes.yml`,
 relative to the current directory), with the old value as a comment.
-Album art and subtitles, if asked for, are saved under `tmp/art` and
-`tmp/subtitles`, mirroring root.
+Album art and subtitles, if requested, are saved under `tmp/art` and
+`tmp/subtitles`, with a folder structure mirroring root.
 
 Edit the queue before applying: delete a field to skip that change, an
 entry to skip that file, or a downloaded file to skip it too. Each
@@ -73,7 +65,7 @@ Options:
 |---|---|---|
 | `--fields FIELDS` | Only check these comma-separated fields: `album`, `artist`, `genre`, `title`, `tracknumber`, `show`, `season`, `episode`, `series`, `year`. Skips art and subtitle downloads. | all fields |
 | `--only PATH` | Only scan this folder inside root, relative to root or as a path. Every file in it is queued, even if already correct. | whole library |
-| `--art` | Download missing album art (`album.jpg`). Needs `CURATOR_MUSICBRAINZ_CONTACT`. | off |
+| `--art` | Download missing album art to an `album.jpg` for each album. Needs `CURATOR_MUSICBRAINZ_CONTACT`. | off |
 | `--subs [LANG]` | Download missing subtitles in LANG as OpenSubtitles codes it, e.g. `fr` or `pt-BR`. Needs `CURATOR_OPENSUBTITLES_API_KEY`. | off; `en` if no LANG |
 
 ### Check
@@ -124,14 +116,12 @@ subtitles from `tmp/subtitles` (as a sidecar `.srt` for containers
 that can't hold them). Existing album art and subtitles are kept.
 `apply` refuses a queue scanned from a different root.
 
-| Option | Description | Default |
-|---|---|---|
-| `--dry-run` | Print what would change without changing anything. | off |
+Use `--dry-run` to preview what would change without changing anything.
 
 ### .curignore Files
 
-A `.curignore` file in a library's root works similarly to a `.gitignore`
-in git; any files that match will be ignored by every step.
+A `.curignore` file in a library's root works like a `.gitignore`:
+every step ignores the files it matches.
 
 ## Other Steps
 
