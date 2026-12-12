@@ -244,6 +244,7 @@ def test_scan_and_apply(tmp_path, monkeypatch):
   apply.run_apply(cli_args("apply", root, queue))
   episode = root / "Show" / "Season 1" / "02 - Diversity.mkv"
   assert video.read_tags(episode)["title"] == "Diversity Day"
+  queue.unlink()  # a fresh scan, not a resumed one
   scan.run_scan(args)
   assert load_queue(queue) == {}
 

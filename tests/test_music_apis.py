@@ -322,6 +322,7 @@ def test_scan_subfolder_queues_every_file_in_it(fake_mb, tmp_path):
   queue = tmp_path / "q.yml"
 
   def scan_only(*only):
+    queue.unlink(missing_ok=True)  # a fresh scan each time
     scan.run_scan(music_scan_args(root, queue, "--fields", "album", *only,
                                   musicbrainz=True))
     return load_queue(queue)

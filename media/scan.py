@@ -18,14 +18,15 @@ from typing import Any
 from common.ffmpeg import ffmpeg_available
 from common.files import resolve_subfolder
 from common.queue import (
-    build_queue_fields, compute_entry, print_scan_summary, restrict_updates,
-    scan_fields, scan_to_queue,
+    TYPE_KEY, FolderDone, ScanProgress, build_queue_fields, compute_entry,
+    load_progress, print_scan_summary, restrict_updates, scan_fields,
+    scan_to_queue, verify_queue_root,
 )
 from common.text import should_replace
 from common.ui import missing_package, note, warn
 
 from .art import ART_DIR, ART_FILENAME, queue_album_art
-from .kinds import EPISODE, MOVIE, is_audio, is_video, with_type
+from .kinds import EPISODE, MOVIE, SONG, is_audio, is_video, with_type
 from .library import AUDIO, folder_media, iter_media_folders
 from .lookups import match_episode, match_movie, show_episodes
 from .music import QUEUE_FIELDS as SONG_FIELDS
@@ -59,6 +60,11 @@ class ScanState:
   # Album folders and (video, kind) pairs scanned, for art/subtitles.
   albums: list = field(default_factory=list)
   videos: list = field(default_factory=list)
+  # What an interrupted scan already queued.
+  progress: ScanProgress = field(default_factory=ScanProgress)
+
+  def relative(self, path):
+    return str(path.relative_to(self.root))
 
 
 # ---------------------------------------------------------------------------
@@ -215,11 +221,28 @@ def video_entry(path, kind, state):
 # Folders
 # ---------------------------------------------------------------------------
 
+def resumed(folder, files, state):
+  """True if an earlier scan finished `folder`, whose `files` are then
+  only kept for downloads."""
+  done_kind = state.progress.folder_kind(
+      state.relative(folder), [state.relative(f) for f in files],
+  )
+  if done_kind is None:
+    return False
+  if done_kind == SONG:
+    state.albums.append(folder)
+  else:
+    state.videos.extend((f, done_kind) for f in files)
+  return True
+
+
 def scan_album(folder, files, state):
   """[(group key, entries)] for an album folder."""
   if not scan_fields(SONG_FIELDS, state.args):
     return []
   songs = [f for f in files if is_audio(f)]
+  if resumed(folder, songs, state):
+    return []
   state.albums.append(folder)
   entries = [
       compute_entry(
@@ -239,6 +262,8 @@ def scan_videos(folder, files, state):
   if not (state.read_videos and wants_videos(state.args)):
     return []
   videos = [f for f in files if is_video(f)]
+  if resumed(folder, videos, state):
+    return []
   kind = video_kind(folder, videos, state)
   if not scan_fields(VIDEO_FIELDS[kind], state.args):
     return []
@@ -253,28 +278,47 @@ def scan_videos(folder, files, state):
 
 
 def scan_folder(folder, files, state):
-  """[(group key, entries)] for one folder of media `files`."""
+  """[(group key, entries)] for one folder of media `files`, minus any
+  entries already queued."""
   media = folder_media(folder, files)
   if media is None:
     return []
-  if media == AUDIO:
-    return scan_album(folder, files, state)
-  return scan_videos(folder, files, state)
+  scan = scan_album if media == AUDIO else scan_videos
+  groups = [
+      (key, state.progress.unqueued(entries))
+      for key, entries in scan(folder, files, state)
+  ]
+  return [(key, entries) for key, entries in groups if entries]
+
+
+def folder_kind(groups):
+  """The type of a folder's scanned `groups`' entries, or None."""
+  for _key, entries in groups:
+    for entry in filter(None, entries):
+      return entry[1][TYPE_KEY]
+  return None
 
 
 def iter_groups(state, subfolder=None):
-  """Each queue group under state.root (or `subfolder`). Adjacent
-  groups with the same key (the discs of an album) are merged."""
-  key, merged = object(), []
+  """Each queue group under state.root (or `subfolder`), with a
+  FolderDone once all of a folder's groups are out. Adjacent groups
+  with the same key (the discs of an album) are merged."""
+  key, merged, done = object(), [], []
   for folder, files in iter_media_folders(state.root, subfolder):
-    for group_key, entries in scan_folder(folder, files, state):
+    groups = scan_folder(folder, files, state)
+    for group_key, entries in groups:
       if group_key != key and merged:
         yield merged
-        merged = []
+        yield from done
+        merged, done = [], []
       key = group_key
       merged.extend(entries)
+    kind = folder_kind(groups)
+    if kind:
+      done.append(FolderDone(state.relative(folder), kind))
   if merged:
     yield merged
+  yield from done
 
 
 # ---------------------------------------------------------------------------
@@ -307,6 +351,21 @@ def download_extras(state, subtitles):
     queue_subtitles(state.root, *subtitles, SUBTITLES_DIR, state.videos)
 
 
+def resume_progress(args):
+  """The ScanProgress in an existing queue, or None. Exits if it was
+  scanned from another root."""
+  progress = load_progress(args.queue)
+  if progress is None:
+    return None
+  verify_queue_root(args.queue, args.root)
+  note(
+      f"resuming {args.queue}: skipping its {len(progress.entries)} "
+      f"queued files and {len(progress.folders)} unchanged folders. "
+      f"Delete it to start over."
+  )
+  return progress
+
+
 def run_scan(args):
   """Queue changes for every media file under root, then download
   album art and subtitles. A group with any change is queued whole.
@@ -322,11 +381,20 @@ def run_scan(args):
     subtitles = subtitle_setup(args)
   state = ScanState(Path(args.root).absolute(), args, read_videos,
                     threshold)
+  progress = resume_progress(args)
+  if progress:
+    state.progress = progress
   subfolder = resolve_subfolder(state.root, args.subfolder)
   if subfolder:
     note(f"only scanning {subfolder.relative_to(state.root)}.")
-  counts = scan_to_queue(
-      args, iter_groups(state, subfolder), write_all=subfolder is not None,
-  )
+  try:
+    counts = scan_to_queue(
+        args, iter_groups(state, subfolder),
+        write_all=subfolder is not None, resume=progress is not None,
+    )
+  except KeyboardInterrupt:
+    sys.exit(f"\nInterrupted. Run the same scan again to resume from "
+             f"{args.queue}.")
+  counts["resumed"] = len(state.progress.entries)
   download_extras(state, subtitles)
   print_scan_summary(counts, args)

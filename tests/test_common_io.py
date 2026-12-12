@@ -6,7 +6,10 @@ import pytest
 
 from common.ffmpeg import run_ffmpeg
 from common.files import move
-from common.queue import apply_queue, compute_entry, scan_to_queue
+from common.queue import (
+    FolderDone, ScanProgress, apply_queue, compute_entry, load_progress,
+    scan_to_queue,
+)
 from common.steps import process_each
 from common.ui import past_tense
 from conftest import needs_ffmpeg, write_queue
@@ -163,3 +166,66 @@ def test_run_ffmpeg_failure_removes_partial_output(tmp_path):
   with pytest.raises(RuntimeError, match="ffmpeg failed"):
     run_ffmpeg(cmd, tmp_out)
   assert not tmp_out.exists()
+
+
+def test_scan_to_queue_marks_finished_folders_with_ok_files(tmp_path):
+  queue = tmp_path / "q.yml"
+  args = Namespace(root=str(tmp_path), queue=str(queue))
+  items = [
+      [entry("A/1"), entry("A/2")], FolderDone("A", "song"),
+      [entry("B/1", changed=True)], FolderDone("B", "song"),
+      [entry("C/1")], [entry("C/2", changed=True)], FolderDone("C", "movie"),
+  ]
+  scan_to_queue(args, items)
+  assert queue_body(queue) == (
+      "# unchanged: A (song)\nB/1:\n  title: B/1\nC/2:\n  title: C/2\n"
+      "# unchanged: C (movie)\n"
+  )
+
+
+def test_scan_to_queue_resume_appends(tmp_path):
+  queue = tmp_path / "q.yml"
+  args = Namespace(root=str(tmp_path), queue=str(queue))
+  scan_to_queue(args, [[entry("a", changed=True)]])
+  scan_to_queue(args, [[entry("b", changed=True)]], resume=True)
+  assert queue_body(queue) == "a:\n  title: a\nb:\n  title: b\n"
+  assert queue.read_text().count("# root:") == 1
+
+
+def test_load_progress(tmp_path):
+  queue = tmp_path / "q.yml"
+  assert load_progress(queue) is None
+  queue.write_text(
+      "# root: /r\n# unchanged: Music/Hotel California (Disc 2) (song)\n"
+      "TV/S1/e1.mkv:\n  type: episode\nold.mp3:\n  title: x\n"
+  )
+  progress = load_progress(queue)
+  assert progress.entries == {"TV/S1/e1.mkv": "episode", "old.mp3": None}
+  assert progress.folders == {"Music/Hotel California (Disc 2)": "song"}
+
+
+@pytest.mark.parametrize("text", ["a: [unclosed\n", "- a list\n"])
+def test_load_progress_exits_on_bad_queue(tmp_path, text):
+  queue = tmp_path / "q.yml"
+  queue.write_text(text)
+  with pytest.raises(SystemExit, match="delete it to start over"):
+    load_progress(queue)
+
+
+def test_scan_progress_folder_kind():
+  progress = ScanProgress(
+      {"S/1.mkv": "episode", "S/2.mkv": "episode", "M/a.mkv": "movie",
+       "X/1.mp3": None},
+      {"Done": "song"},
+  )
+  assert progress.folder_kind("Done", ["Done/1.mp3"]) == "song"
+  assert progress.folder_kind("S", ["S/1.mkv", "S/2.mkv"]) == "episode"
+  assert progress.folder_kind("S", ["S/1.mkv", "S/3.mkv"]) is None
+  assert progress.folder_kind("M", []) is None
+  assert progress.folder_kind("X", ["X/1.mp3"]) is None
+
+
+def test_scan_progress_unqueued():
+  progress = ScanProgress({"a": "movie"})
+  assert progress.unqueued([entry("a"), None, entry("b")]) == \
+      [None, entry("b")]

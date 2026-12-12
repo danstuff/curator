@@ -5,6 +5,7 @@ import os
 import re
 import sys
 from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -16,6 +17,11 @@ ROOT_HEADER_RE = re.compile(r"^#\s*root:\s*(.+?)\s*$")
 
 # Queue field naming what each entry's file is.
 TYPE_KEY = "type"
+# A folder scan found already correct, with its type, e.g.
+# "# unchanged: Music/Eagles/Hotel California (song)".
+UNCHANGED_PREFIX = "# unchanged: "
+UNCHANGED_RE = re.compile(
+    rf"^{re.escape(UNCHANGED_PREFIX)}(.+) \((\w+)\)$")
 
 QUEUE_HEADER = """\
 # Media metadata changes queue.
@@ -27,6 +33,8 @@ QUEUE_HEADER = """\
 # to skip that file entirely. File paths (relative to root) are the keys.
 # A "# was: ..." comment shows the field's previous value, where it had one.
 # The "type" line (song, episode or movie) is read by check and apply.
+# "# unchanged:" lines list folders already correct; rerunning an
+# interrupted scan skips them and every file already queued.
 
 """
 
@@ -99,13 +107,16 @@ def field_lines(fields, previous=None):
   return lines
 
 
-def write_queue_entry(queue_f, file, fields, previous):
-  """Print one entry and append it to the queue, fsynced so a crash
-  keeps prior results."""
+def entry_text(file, fields, previous):
+  """One queue entry's lines."""
   lines = [f"{render_yaml_scalar(file)}:", *field_lines(fields, previous)]
-  entry = "\n".join(lines) + "\n"
-  print(entry, end="")
-  queue_f.write(entry)
+  return "\n".join(lines) + "\n"
+
+
+def append_to_queue(queue_f, text):
+  """Append `text` in one write, fsynced, so an interrupted scan
+  leaves only whole groups."""
+  queue_f.write(text)
   queue_f.flush()
   os.fsync(queue_f.fileno())
 
@@ -122,39 +133,117 @@ def compute_entry(compute, path):
 def flush_group(queue_f, entries, counts, write_all=False):
   """Queue every entry of a group if any changed (or `write_all`),
   else report each OK. `entries` is a list of (file, fields, previous,
-  changed), or None for a file that couldn't be scanned."""
+  changed), or None for a file that couldn't be scanned. Returns the
+  files reported OK."""
   scanned = [entry for entry in entries if entry is not None]
   if len(scanned) < len(entries):
     counts["error"] += len(entries) - len(scanned)
   write_all = write_all or any(changed for *_rest, changed in scanned)
+  ok_files, text = [], ""
   for file, fields, previous, changed in scanned:
     counts["queued" if changed else "ok"] += 1
     if write_all:
       counts["written"] += 1
-      write_queue_entry(queue_f, file, fields, previous)
+      text += entry_text(file, fields, previous)
     else:
       print(f"{file}: OK")
+      ok_files.append(file)
+  if text:
+    print(text, end="")
+    append_to_queue(queue_f, text)
+  return ok_files
 
 
-def scan_to_queue(args, groups, write_all=False):
-  """Write `groups` to args.queue. Each group is a list of entries
-  (see flush_group), queued whole if any entry in it changed.
-  `write_all` queues every entry, changed or not."""
+@dataclass(frozen=True)
+class FolderDone:
+  """Follows a folder's last scan group: `folder` (relative to root)
+  is finished, and its entries are of type `kind`."""
+  folder: str
+  kind: str
+
+
+def scan_to_queue(args, items, write_all=False, resume=False):
+  """Write `items` to args.queue: groups, each a list of entries (see
+  flush_group) queued whole if any entry in it changed, and
+  FolderDones, marking finished folders with OK files "# unchanged".
+  `write_all` queues every entry; `resume` appends to the queue."""
   counts = Counter()
   queue_path = Path(args.queue)
   queue_path.parent.mkdir(parents=True, exist_ok=True)
-  with open(queue_path, "w", encoding="utf-8") as queue_f:
-    write_queue_header(queue_f, args)
-    for entries in groups:
-      flush_group(queue_f, entries, counts, write_all)
+  with open(queue_path, "a" if resume else "w", encoding="utf-8") as queue_f:
+    if not resume:
+      write_queue_header(queue_f, args)
+    ok_folders = set()
+    for item in items:
+      if not isinstance(item, FolderDone):
+        ok_files = flush_group(queue_f, item, counts, write_all)
+        ok_folders.update(str(Path(f).parent) for f in ok_files)
+      elif item.folder in ok_folders:
+        ok_folders.discard(item.folder)
+        append_to_queue(
+            queue_f, f"{UNCHANGED_PREFIX}{item.folder} ({item.kind})\n",
+        )
   return counts
 
 
+@dataclass
+class ScanProgress:
+  """What an earlier scan wrote to the queue: {file: type} of its
+  entries and {folder: type} of its "# unchanged" folders."""
+  entries: dict = field(default_factory=dict)
+  folders: dict = field(default_factory=dict)
+
+  def folder_kind(self, folder, files):
+    """The type of `folder` (relative to root) holding `files`, if an
+    earlier scan finished it, else None."""
+    if folder in self.folders:
+      return self.folders[folder]
+    kinds = {self.entries.get(file) for file in files}
+    if len(kinds) != 1 or None in kinds:
+      return None
+    return kinds.pop()
+
+  def unqueued(self, entries):
+    """`entries` (see flush_group) not already in the queue."""
+    return [e for e in entries if e is None or e[0] not in self.entries]
+
+
+def cant_resume(queue_file, reason):
+  sys.exit(f"Error: can't resume from {queue_file}: {reason}. Fix or "
+           f"delete it to start over.")
+
+
+def load_progress(queue_file):
+  """The ScanProgress recorded in `queue_file`, or None if there's no
+  queue to resume. Exits if it can't be read."""
+  path = Path(queue_file)
+  if not path.exists():
+    return None
+  text = path.read_text(encoding="utf-8")
+  try:
+    entries = yaml.safe_load(text) or {}
+  except yaml.YAMLError as exc:
+    cant_resume(queue_file, f"invalid YAML ({exc})")
+  if not isinstance(entries, dict):
+    cant_resume(queue_file, "not a queue")
+  progress = ScanProgress({
+      str(file): fields.get(TYPE_KEY) if isinstance(fields, dict) else None
+      for file, fields in entries.items()
+  })
+  for line in text.splitlines():
+    match = UNCHANGED_RE.match(line)
+    if match:
+      progress.folders[match[1]] = match[2]
+  return progress
+
+
 def print_scan_summary(counts, args):
-  if counts["written"]:
+  if counts["written"] or counts["resumed"]:
     script = sys.argv[0]
+    earlier = (f", after {counts['resumed']} from the earlier scan"
+               if counts["resumed"] else "")
     print(f"\n{counts['written']} entries ({counts['queued']} with "
-          f"pending changes) written to {args.queue}")
+          f"pending changes) written to {args.queue}{earlier}")
     print(
         "Review it, then optionally:\n"
         f"  {script} check {args.queue}\n"
@@ -183,7 +272,7 @@ def verify_queue_root(queue_file, root):
   if stored_root != resolved_root:
     print(
         f"Error: {queue_file} was scanned for root {stored_root!r}, "
-        f"but apply was given root {resolved_root!r}.",
+        f"not {resolved_root!r}.",
         file=sys.stderr,
     )
     sys.exit(1)

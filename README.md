@@ -61,6 +61,10 @@ relative to the current directory), with the old value as a comment.
 Album art and subtitles, if requested, are saved under `tmp/art` and
 `tmp/subtitles`, with a folder structure mirroring root.
 
+If a scan is interrupted, run it again to continue where it left off:
+files already queued, and folders marked `# unchanged` (already
+correct), are skipped. Delete the queue to start over.
+
 Edit the queue before applying: delete a field to skip that change, an
 entry to skip that file, or a downloaded file to skip it too. Each
 entry's `type` (song, episode, or movie) isn't written to the files; it

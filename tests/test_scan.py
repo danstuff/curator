@@ -158,3 +158,73 @@ def test_check_groups_by_type():
 def test_artist_folder():
   assert checks.artist_folder("/lib/Artist", "Album/x.mp3") == "Artist"
   assert checks.artist_folder(None, "Album/x.mp3") == ""
+
+
+def make_three_albums(root):
+  """Albums A and C have wrong album tags; B's is right."""
+  for album, tag in (("A", "x"), ("B", "B"), ("C", "x")):
+    make_audio(root / "Art" / album / f"01 - {album}.mp3",
+               "-metadata", f"album={tag}")
+
+
+def album_scan_args(root, queue):
+  return scan_args(root, queue, "--fields", "album")
+
+
+@needs_ffmpeg
+def test_interrupted_scan_resumes(tmp_path, monkeypatch, capsys):
+  root = tmp_path / "root"
+  make_three_albums(root)
+  queue = tmp_path / "q.yml"
+  real_compute = scan.compute_scan_change
+  scanned, interrupt = [], ["01 - C.mp3"]
+
+  def compute(root_, path, *rest):
+    if path.name in interrupt:
+      interrupt.remove(path.name)
+      raise KeyboardInterrupt
+    scanned.append(path.name)
+    return real_compute(root_, path, *rest)
+
+  monkeypatch.setattr(scan, "compute_scan_change", compute)
+  with pytest.raises(SystemExit, match="Run the same scan again"):
+    scan.run_scan(album_scan_args(root, queue))
+  assert set(load_queue(queue)) == {"Art/A/01 - A.mp3"}
+  # B waited for C, in case C was B's next disc, so it's scanned again.
+  assert "# unchanged: Art" not in queue.read_text()
+
+  scanned.clear()
+  scan.run_scan(album_scan_args(root, queue))
+  assert scanned == ["01 - B.mp3", "01 - C.mp3"]
+  assert "# unchanged: Art/B (song)" in queue.read_text()
+  assert "resuming" in capsys.readouterr().err
+  resumed_queue = load_queue(queue)
+  queue.unlink()
+  monkeypatch.setattr(scan, "compute_scan_change", real_compute)
+  scan.run_scan(album_scan_args(root, queue))
+  assert resumed_queue == load_queue(queue)
+  assert set(resumed_queue) == {"Art/A/01 - A.mp3", "Art/C/01 - C.mp3"}
+
+
+@needs_ffmpeg
+def test_finished_scan_rerun_queues_nothing_new(tmp_path, capsys):
+  root = tmp_path / "root"
+  make_three_albums(root)
+  queue = tmp_path / "q.yml"
+  scan.run_scan(album_scan_args(root, queue))
+  first = queue.read_text()
+  scan.run_scan(album_scan_args(root, queue))
+  assert queue.read_text() == first
+  assert "0 entries (0 with pending changes) written to " \
+      f"{queue}, after 2 from the earlier scan" in capsys.readouterr().out
+
+
+@needs_ffmpeg
+def test_resume_refuses_other_root(tmp_path):
+  root = tmp_path / "root"
+  make_three_albums(root)
+  queue = tmp_path / "q.yml"
+  scan.run_scan(album_scan_args(root, queue))
+  (tmp_path / "other").mkdir()
+  with pytest.raises(SystemExit):
+    scan.run_scan(album_scan_args(tmp_path / "other", queue))

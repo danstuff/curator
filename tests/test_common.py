@@ -1,4 +1,5 @@
 from argparse import Namespace
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -8,8 +9,8 @@ from common.files import (
     is_ignored, load_ignore_spec, on_path, resolve_subfolder,
 )
 from common.queue import (
-    build_queue_fields, load_queue, read_root_header, verify_queue_root,
-    write_queue_entry,
+    build_queue_fields, entry_text, flush_group, load_queue,
+    read_root_header, verify_queue_root,
 )
 from common.text import (
     best_fuzzy_match, leading_int, render_filename, should_replace,
@@ -140,8 +141,8 @@ def test_queue_round_trip(tmp_path):
   queue = tmp_path / "q.yml"
   with open(queue, "w", encoding="utf-8") as f:
     f.write(f"# root: {tmp_path}\n")
-    write_queue_entry(f, "a: b/c.mkv", {"title": "X", "n": 2},
-                      {"title": "Old"})
+    f.write(entry_text("a: b/c.mkv", {"title": "X", "n": 2},
+                       {"title": "Old"}))
   assert "# was: Old" in queue.read_text()
   assert load_queue(queue) == {"a: b/c.mkv": {"title": "X", "n": 2}}
   assert read_root_header(queue) == str(tmp_path)
@@ -153,9 +154,9 @@ def test_queue_round_trip(tmp_path):
 def test_queue_entry_printed_as_written(tmp_path, capsys):
   queue = tmp_path / "q.yml"
   with open(queue, "w", encoding="utf-8") as f:
-    write_queue_entry(
-        f, "A/b.mkv", {"title": "New", "year": 2001}, {"title": "Old"},
-    )
+    flush_group(f, [
+        ("A/b.mkv", {"title": "New", "year": 2001}, {"title": "Old"}, True),
+    ], Counter())
   printed = capsys.readouterr().out
   assert printed == queue.read_text()
   assert "  title: New  # was: Old\n" in printed
