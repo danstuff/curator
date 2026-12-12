@@ -1,3 +1,4 @@
+import os
 import shutil
 import socket
 import subprocess
@@ -20,6 +21,31 @@ def no_network(monkeypatch):
   def refuse(*_args, **_kwargs):
     raise RuntimeError("tests must not use the network")
   monkeypatch.setattr(socket.socket, "connect", refuse)
+
+
+@pytest.fixture(autouse=True)
+def no_curator_env(monkeypatch):
+  """Ignore the user's API keys and logins."""
+  for name in list(os.environ):
+    if name.startswith("CURATOR_"):
+      monkeypatch.delenv(name)
+
+
+def cli_args(*argv):
+  """Parsed curator arguments, e.g. cli_args("apply", "root")."""
+  from media.cli import build_arg_parser
+  return build_arg_parser("curator", "").parse_args([str(a) for a in argv])
+
+
+def scan_args(root, queue, *extra, tvmaze=False, musicbrainz=False):
+  """`scan` arguments plus `extra`, with downloads off, and TVmaze and
+  MusicBrainz off unless asked for (tests patch their lookups)."""
+  flags = ["--no-subs", "--no-art"]
+  if not tvmaze:
+    flags.append("--no-tvmaze")
+  if not musicbrainz:
+    flags.append("--no-musicbrainz")
+  return cli_args("scan", root, queue, *flags, *extra)
 
 
 @pytest.fixture
