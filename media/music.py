@@ -285,7 +285,7 @@ def queue_filename_track(updates, current, filename_track):
 
 def coerce_queue_field(key, value):
   """Store a plain tracknumber as an int (keep "3/12" as-is)."""
-  if key == "tracknumber" and "/" not in str(value):
+  if key == "tracknumber" and str(value).strip().isdigit():
     return int(value)
   return value
 
