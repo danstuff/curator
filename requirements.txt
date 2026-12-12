@@ -1,0 +1,5 @@
+pyyaml
+pathspec
+mutagen
+musicbrainzngs
+pillow
