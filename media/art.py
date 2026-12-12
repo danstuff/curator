@@ -97,16 +97,16 @@ def album_art_available(contact):
 def queue_album_art(root, art_dir, filename, contact, album_dirs):
   """Download cover art to art_dir, mirroring root, for each of
   `album_dirs` (folders under root) without a `filename` of its
-  own."""
+  own or already downloaded."""
   if not album_art_available(contact):
     return
   root = Path(root).absolute()
   for album_dir in album_dirs:
     album_dir = Path(album_dir).absolute()
-    if (album_dir / filename).exists():
+    dest_dir = Path(art_dir) / album_dir.relative_to(root)
+    if (album_dir / filename).exists() or (dest_dir / filename).exists():
       continue
     album_name, _offset = album_identity(album_dir)
-    dest_dir = Path(art_dir) / album_dir.relative_to(root)
     download_album_art(album_dir.parent.name, album_name, dest_dir,
                        filename, album_song_count(album_dir))
 
