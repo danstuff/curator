@@ -7,6 +7,9 @@ from urllib.request import Request, urlopen
 from .ui import warn
 
 TIMEOUT = 30
+APP_NAME = "curator"
+APP_VERSION = "0.1"
+USER_AGENT = f"{APP_NAME}/{APP_VERSION}"
 
 
 def fetch(url, params=None, headers=None, body=None):
