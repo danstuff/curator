@@ -4,8 +4,15 @@ Checks and fixes metadata for a media library of music, TV episodes,
 and/or movies.
 
 Folder names are trusted for artist/album, show/season, and movie
-series. Filenames are used to infer song/episode number and title
-where possible.
+series. Titles come from online lookups; filenames are used to find
+each file's match:
+
+- **Songs:** the leading track number and the title after it.
+- **Episodes:** the "S02E07"-style number and the title after it.
+- **Movies:** the title and its "(2001)"-style year.
+
+If a lookup finds no match, the filename's track or episode number is
+queued instead, as is a movie's title and year.
 
 Some examples of possible formats:
 
