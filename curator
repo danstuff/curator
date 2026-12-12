@@ -1,5 +1,34 @@
 #!/usr/bin/env python3
 """
-Multipurpose media library management tool. 
+Multipurpose media library management tool: checks and fixes metadata
+for music, TV episodes and movies, mixed in one library at any depth.
+
+Every folder directly holding media is scanned as a unit:
+
+    .../<artist>/<album>/<song>.<ext>        mostly audio: an album
+    .../<show>/<season>/<episode>.<ext>      many videos: a TV season
+    .../<series>/<title>.<ext>               few videos: movies
+
+Folder names are trusted for artist/album, show/season and series.
+Track titles come from MusicBrainz, episodes from TVmaze and movies
+from TMDB; album art from the Cover Art Archive and missing subtitles
+from OpenSubtitles.
+
+scan only queues changes: metadata to tmp/changes.yml, art to tmp/art
+and subtitles to tmp/subtitles (tmp is relative to the current
+directory, not root). Steps that modify files take --dry-run to print
+what they'd change instead. A ".curatorignore" file in root
+(".gitignore" syntax) excludes matches from every step.
+
+See README.md for setup and examples.
 """
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from media.cli import main  # noqa: E402
+
+if __name__ == "__main__":
+  main("curator", __doc__)

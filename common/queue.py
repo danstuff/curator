@@ -110,6 +110,15 @@ def write_queue_entry(queue_f, file, fields, previous):
   os.fsync(queue_f.fileno())
 
 
+def compute_entry(compute, path):
+  """`compute(path)`, or None (after a warning) if it raised."""
+  try:
+    return compute(path)
+  except Exception as exc:
+    warn(f"Unexpected error on {path}: {exc}")
+    return None
+
+
 def flush_group(queue_f, entries, counts, write_all=False):
   """Queue every entry of a group if any changed (or `write_all`),
   else report each OK. `entries` is a list of (file, fields, previous,

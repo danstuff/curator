@@ -1,0 +1,295 @@
+"""The `scan` step: walk a library of any depth, work out what each
+media folder holds, and queue its changes.
+
+Each folder directly holding media is scanned as a unit. Mostly audio:
+an album, its parent folder the artist. Mostly video: a season of a
+show (its parent folder the show) or a series of movies. Folders with
+more than --season-threshold videos are tried as a season on TVmaze
+first, then as movies on TMDB; smaller folders the other way round.
+A lookup fails if it matches fewer than MIN_MATCHED_FRACTION of the
+folder's videos."""
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from common.ffmpeg import ffmpeg_available
+from common.files import resolve_subfolder
+from common.queue import (
+    build_queue_fields, compute_entry, print_scan_summary, restrict_updates,
+    scan_fields, scan_to_queue,
+)
+from common.text import should_replace
+from common.ui import missing_package, note, warn
+
+from .art import queue_album_art
+from .kinds import EPISODE, MOVIE, is_audio, is_video, with_type
+from .library import AUDIO, folder_media, iter_media_folders
+from .lookups import match_episode, match_movie, show_episodes
+from .music import QUEUE_FIELDS as TRACK_FIELDS
+from .music import album_group_key, compute_scan_change
+from .musicbrainz import configure_musicbrainz
+from .subtitles import queue_subtitles, subtitle_setup
+from .video import (
+    EPISODE_FIELDS, INT_FIELDS, MOVIE_FIELDS, guess_episode, guess_movie,
+    read_tags,
+)
+
+DEFAULT_SEASON_THRESHOLD = 8
+# A lookup must match at least this share of a folder's videos.
+MIN_MATCHED_FRACTION = 0.5
+
+VIDEO_FIELDS = {EPISODE: EPISODE_FIELDS, MOVIE: MOVIE_FIELDS}
+
+
+@dataclass
+class ScanState:
+  """What one scan shares between folders."""
+  root: Path
+  args: Any
+  read_videos: bool
+  cache: dict = field(default_factory=dict)
+  # Album folders and (video, kind) pairs scanned, for art/subtitles.
+  albums: list = field(default_factory=list)
+  videos: list = field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Telling seasons from movie series
+# ---------------------------------------------------------------------------
+
+def mostly_matched(matched, total):
+  return total > 0 and matched / total >= MIN_MATCHED_FRACTION
+
+
+def episodes_fit(folder, videos, state):
+  """True if TVmaze matches most of `videos` as episodes of the show
+  named by `folder`'s parent."""
+  show_dir = folder.parent
+  titles = show_episodes(show_dir.name, state.args, state.cache, show_dir)
+  if not titles:
+    return False
+  matched = sum(
+      match_episode(guess_episode(v), titles) is not None for v in videos
+  )
+  return mostly_matched(matched, len(videos))
+
+
+def movies_fit(videos, state):
+  """True if TMDB matches most of `videos` as movies."""
+  matched = sum(
+      match_movie(guess_movie(v), state.args, state.cache) is not None
+      for v in videos
+  )
+  return mostly_matched(matched, len(videos))
+
+
+def lookup_order(videos, args):
+  """(first, second) kinds to try for a folder of `videos`."""
+  if len(videos) > args.season_threshold:
+    return EPISODE, MOVIE
+  return MOVIE, EPISODE
+
+
+def video_kind(folder, videos, state):
+  """EPISODE or MOVIE: the first kind in lookup_order whose lookup
+  fits most of `videos`, else (warned) the first one tried."""
+  fits = {
+      EPISODE: lambda: episodes_fit(folder, videos, state),
+      MOVIE: lambda: movies_fit(videos, state),
+  }
+  order = lookup_order(videos, state.args)
+  for kind in order:
+    if fits[kind]():
+      return kind
+  warn(f"{folder}: neither TVmaze nor TMDB matched most of its videos; "
+       f"treating them as {order[0]}s.")
+  return order[0]
+
+
+# ---------------------------------------------------------------------------
+# Video queue entries
+# ---------------------------------------------------------------------------
+
+def differs(key, new, current):
+  if new is None:
+    return False
+  if key in INT_FIELDS:
+    return new != current
+  return should_replace(str(new), current)
+
+
+def queue_differences(updates, current, found):
+  """Add each `found` field that differs from `current`."""
+  for key, value in found.items():
+    if differs(key, value, current.get(key)):
+      updates[key] = value
+
+
+def episode_updates(path, guess, current, state):
+  updates = {}
+  queue_differences(updates, current, {
+      "show": guess["show"], "season": guess["season"],
+  })
+  show_dir = path.parent.parent
+  titles = show_episodes(guess["show"], state.args, state.cache, show_dir)
+  match = match_episode(guess, titles) if titles else None
+  numbered = (titles or {}).get((guess["season"], guess["episode"]))
+  if match:
+    _season, episode, title = match
+    found = {"episode": episode, "title": title}
+  elif numbered:
+    warn(f"TVmaze's S{guess['season']:02}E{guess['episode']:02} is "
+         f"{numbered!r}, not {guess['title']!r}; leaving {path} "
+         f"unchanged.")
+    found = {"episode": guess["episode"]}
+  else:
+    warn(f"No TVmaze match found for {path}")
+    found = {"episode": guess["episode"]}
+  queue_differences(updates, current, found)
+  return updates
+
+
+def movie_updates(path, guess, current, state):
+  updates = {}
+  queue_differences(updates, current, {"series": guess["series"]})
+  match = match_movie(guess, state.args, state.cache)
+  if not match:
+    warn(f"No TMDB match found for {path}, using its filename.")
+  queue_differences(updates, current, match or guess)
+  return updates
+
+
+VIDEO_SCANNERS = {
+    EPISODE: (guess_episode, episode_updates),
+    MOVIE: (guess_movie, movie_updates),
+}
+
+
+def video_entry(path, kind, state):
+  """(file, fields, previous, changed) for a `kind` video."""
+  guess_fields, compute_updates = VIDEO_SCANNERS[kind]
+  keys = scan_fields(VIDEO_FIELDS[kind], state.args)
+  current = read_tags(path)
+  updates = restrict_updates(
+      compute_updates(path, guess_fields(path), current, state), keys,
+  )
+  fields, previous = build_queue_fields(current, updates, keys)
+  file = str(path.relative_to(state.root))
+  return file, with_type(kind, fields), previous, bool(updates)
+
+
+# ---------------------------------------------------------------------------
+# Folders
+# ---------------------------------------------------------------------------
+
+def scan_album(folder, files, state):
+  """[(group key, entries)] for an album folder."""
+  if not scan_fields(TRACK_FIELDS, state.args):
+    return []
+  tracks = [f for f in files if is_audio(f)]
+  state.albums.append(folder)
+  entries = [
+      compute_entry(
+          lambda p: compute_scan_change(state.root, p, state.args,
+                                        state.cache), path,
+      ) for path in tracks
+  ]
+  return [(album_group_key(tracks[0].relative_to(state.root)), entries)]
+
+
+def wants_videos(args):
+  return any(scan_fields(keys, args) for keys in VIDEO_FIELDS.values())
+
+
+def scan_videos(folder, files, state):
+  """[(group key, entries)]: one group for a season, one per movie."""
+  if not (state.read_videos and wants_videos(state.args)):
+    return []
+  videos = [f for f in files if is_video(f)]
+  kind = video_kind(folder, videos, state)
+  if not scan_fields(VIDEO_FIELDS[kind], state.args):
+    return []
+  state.videos.extend((v, kind) for v in videos)
+  entries = [
+      compute_entry(lambda p: video_entry(p, kind, state), path)
+      for path in videos
+  ]
+  if kind == EPISODE:
+    return [(folder, entries)]
+  return [(path, [entry]) for path, entry in zip(videos, entries)]
+
+
+def scan_folder(folder, files, state):
+  """[(group key, entries)] for one folder of media `files`."""
+  media = folder_media(folder, files)
+  if media is None:
+    return []
+  if media == AUDIO:
+    return scan_album(folder, files, state)
+  return scan_videos(folder, files, state)
+
+
+def iter_groups(state, subfolder=None):
+  """Each queue group under state.root (or `subfolder`). Adjacent
+  groups with the same key (the discs of an album) are merged."""
+  key, merged = object(), []
+  for folder, files in iter_media_folders(state.root, subfolder):
+    for group_key, entries in scan_folder(folder, files, state):
+      if group_key != key and merged:
+        yield merged
+        merged = []
+      key = group_key
+      merged.extend(entries)
+  if merged:
+    yield merged
+
+
+# ---------------------------------------------------------------------------
+# The step
+# ---------------------------------------------------------------------------
+
+def note_missing_services(args):
+  """Note which lookups are unavailable. Returns whether ffmpeg is
+  available to read video tags."""
+  if not configure_musicbrainz(args.musicbrainz_contact):
+    missing_package("musicbrainzngs", "musicbrainzngs",
+                    "music lookups disabled.")
+  if not args.tmdb_api_key:
+    note("no TMDB API key -- movie titles come from filenames.")
+  if not ffmpeg_available():
+    note("ffmpeg not found -- can't read video tags, skipping videos.")
+    return False
+  return True
+
+
+def download_extras(state, subtitles):
+  """Queue album art and subtitles for what was scanned."""
+  args = state.args
+  if state.albums and not (args.no_art or args.fields):
+    queue_album_art(state.root, args.art_dir, args.art_fn,
+                    args.musicbrainz_contact, state.albums)
+  if subtitles and state.videos:
+    queue_subtitles(state.root, *subtitles, args.subs_dir, state.videos)
+
+
+def run_scan(args):
+  """Queue changes for every media file under root, then download
+  album art and subtitles. A group with any change is queued whole.
+  With --only, only its files are scanned, and all are queued."""
+  read_videos = note_missing_services(args)
+  if args.fields:
+    note(f"only scanning {', '.join(args.fields)}.")
+  # Checked first, so a bad --sub-lang fails before the slow part.
+  subtitles = None
+  if read_videos and not (args.no_subs or args.fields):
+    subtitles = subtitle_setup(args)
+  state = ScanState(Path(args.root).absolute(), args, read_videos)
+  subfolder = resolve_subfolder(state.root, args.subfolder)
+  if subfolder:
+    note(f"only scanning {subfolder.relative_to(state.root)}.")
+  counts = scan_to_queue(
+      args, iter_groups(state, subfolder), write_all=subfolder is not None,
+  )
+  download_extras(state, subtitles)
+  print_scan_summary(counts, args)
