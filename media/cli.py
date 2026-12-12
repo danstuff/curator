@@ -24,6 +24,7 @@ from .subtitles import (
     USERNAME_ENV, subtitle_language,
 )
 from .transcode import DEFAULT_LUFS, run_convert, run_normalize
+from .tweak import run_tweak
 from .video import EPISODE_FIELDS, MOVIE_FIELDS
 
 # Every queue field, for --fields.
@@ -92,6 +93,14 @@ def add_apply_args(subparsers):
   add_dry_run_arg(apply_p)
 
 
+def add_tweak_args(subparsers):
+  tweak_p = subparsers.add_parser(
+      "tweak", help="Edit files' tags in $EDITOR, then write the changes.",
+  )
+  tweak_p.add_argument("path", help="A media file, or a folder of them.")
+  add_dry_run_arg(tweak_p)
+
+
 def add_normalize_args(subparsers):
   normalize_p = subparsers.add_parser(
       "normalize", help="Normalize every song's loudness.",
@@ -151,13 +160,15 @@ STEP_HANDLERS = {
     "normalize": run_normalize,
     "convert": run_convert,
     "rename": run_rename,
+    "tweak": run_tweak,
 }
 
 
 def build_arg_parser(prog, doc):
   return build_parser(prog, doc, (
       add_scan_args, add_check_parser, add_apply_args,
-      add_normalize_args, add_convert_args, add_rename_args,
+      add_tweak_args, add_normalize_args, add_convert_args,
+      add_rename_args,
   ))
 
 

@@ -136,6 +136,9 @@ A `.curignore` file in a library's root works like a `.gitignore`
 
 ## Other Steps
 
+- `tweak <path>`: open the current tags of a file, or every media file
+  in a folder, in `$EDITOR` (in the same layout as the queue). Save and
+  quit to write the fields you changed. Use `--dry-run` to preview.
 - `normalize <root>`: even out the loudness of all audio files.
 - `convert <root> <from> <to>`: re-encode audio or remux video from
   `<from>` format to `<to>`, keeping tags. Examples:

@@ -90,3 +90,12 @@ def open_editor(path, line=None):
   editor = os.environ.get("EDITOR", "vi")
   line = line + 1 if line is not None else None
   subprocess.call(build_editor_command(editor, path, line))
+
+
+def confirm(question):
+  """True if the user answers yes (the default); False on no or EOF."""
+  try:
+    answer = input(f"{question} [Y/n] ").strip().lower()
+  except EOFError:
+    return False
+  return answer in ("", "y", "yes")
