@@ -1,6 +1,8 @@
 """Console output and interactive prompts."""
 
+import os
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -80,3 +82,11 @@ def build_editor_command(editor, path, line):
     command.append(f"+{line}")
   command.append(str(path))
   return command
+
+
+def open_editor(path, line=None):
+  """Edit `path` in $EDITOR (default vi), at 0-indexed `line` if
+  given, and wait for it to close."""
+  editor = os.environ.get("EDITOR", "vi")
+  line = line + 1 if line is not None else None
+  subprocess.call(build_editor_command(editor, path, line))

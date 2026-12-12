@@ -1,15 +1,13 @@
 """The `check` step: flag suspicious queue entries and ask how to
 resolve each one."""
 
-import os
 import re
-import subprocess
 from pathlib import Path
 
 import yaml
 
 from .text import FUZZY_SAME_ENOUGH, fuzzy_ratio, leading_int, titles_match
-from .ui import build_editor_command, prompt_action
+from .ui import open_editor, prompt_action
 
 
 class RestartCheck(Exception):
@@ -389,12 +387,6 @@ def run_checks(lines, stats, entries, check_group, check_entry,
     check_group(lines, stats, group_dir, group)
     for file, fields in list(group):
       check_entry(lines, stats, file, fields, group)
-
-
-def open_editor(queue_file, line):
-  editor = os.environ.get("EDITOR", "vi")
-  line = line + 1 if line is not None else None
-  subprocess.call(build_editor_command(editor, queue_file, line))
 
 
 def print_check_summary(queue_file, stats):

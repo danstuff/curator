@@ -35,16 +35,13 @@ from .lookups import TMDB_KEY_ENV
 from .musicbrainz import CONTACT_ENV, configure_musicbrainz
 from .subtitles import SUBTITLES_DIR, queue_subtitles, subtitle_setup
 from .video import (
-    EPISODE_FIELDS, INT_FIELDS, MOVIE_FIELDS, guess_episode, guess_movie,
-    read_tags,
+    INT_FIELDS, VIDEO_FIELDS, guess_episode, guess_movie, read_tags,
 )
 
 SEASON_THRESHOLD_ENV = "CURATOR_SEASON_THRESHOLD"
 DEFAULT_SEASON_THRESHOLD = 8
 # A lookup must match at least this share of a folder's videos.
 MIN_MATCHED_FRACTION = 0.5
-
-VIDEO_FIELDS = {EPISODE: EPISODE_FIELDS, MOVIE: MOVIE_FIELDS}
 # Video fields scan takes from folder names alone, without a lookup.
 VIDEO_FOLDER_FIELDS = {"show", "season", "series"}
 

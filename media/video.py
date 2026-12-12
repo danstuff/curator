@@ -9,12 +9,15 @@ from common.ffmpeg import (
 from common.text import leading_int
 from common.ui import warn
 
+from .kinds import EPISODE, MOVIE
+
 # Containers without a "collection" tag.
 ALBUM_EXTENSIONS = {".mp4", ".m4v", ".mov", ".avi"}
 
 EPISODE_FIELDS = ("show", "season", "episode", "title")
 MOVIE_FIELDS = ("series", "title", "year")
 INT_FIELDS = {"season", "episode", "year"}
+VIDEO_FIELDS = {EPISODE: EPISODE_FIELDS, MOVIE: MOVIE_FIELDS}
 
 # Queue field -> container tag.
 TAG_KEYS = {
