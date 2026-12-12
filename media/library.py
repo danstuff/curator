@@ -32,7 +32,8 @@ def iter_media_folders(root, subfolder=None, wanted=is_media):
   spec = load_ignore_spec(root)
   # (folder, expanded): a folder is yielded after its subfolders.
   stack = [(root, False)]
-  for _visit in range(MAX_FOLDERS):
+  # Each folder is popped twice: to expand it, then to yield it.
+  for _visit in range(2 * MAX_FOLDERS):
     if not stack:
       return
     folder, expanded = stack.pop()
