@@ -40,6 +40,8 @@ DEFAULT_SEASON_THRESHOLD = 8
 MIN_MATCHED_FRACTION = 0.5
 
 VIDEO_FIELDS = {EPISODE: EPISODE_FIELDS, MOVIE: MOVIE_FIELDS}
+# Video fields scan takes from folder names alone, without a lookup.
+VIDEO_FOLDER_FIELDS = {"show", "season", "series"}
 
 
 @dataclass
@@ -91,14 +93,22 @@ def lookup_order(videos, args):
   return MOVIE, EPISODE
 
 
+def needs_lookups(args):
+  """False if --fields asks only for fields folder names give."""
+  return not args.fields or not set(args.fields) <= VIDEO_FOLDER_FIELDS
+
+
 def video_kind(folder, videos, state):
   """EPISODE or MOVIE: the first kind in lookup_order whose lookup
-  fits most of `videos`, else (warned) the first one tried."""
+  fits most of `videos`, else (warned) the first one tried. Without
+  lookups, just the first one."""
+  order = lookup_order(videos, state.args)
+  if not needs_lookups(state.args):
+    return order[0]
   fits = {
       EPISODE: lambda: episodes_fit(folder, videos, state),
       MOVIE: lambda: movies_fit(videos, state),
   }
-  order = lookup_order(videos, state.args)
   for kind in order:
     if fits[kind]():
       return kind
@@ -131,6 +141,8 @@ def episode_updates(path, guess, current, state):
   queue_differences(updates, current, {
       "show": guess["show"], "season": guess["season"],
   })
+  if not needs_lookups(state.args):
+    return updates
   show_dir = path.parent.parent
   titles = show_episodes(guess["show"], state.args, state.cache, show_dir)
   match = match_episode(guess, titles) if titles else None
@@ -153,6 +165,8 @@ def episode_updates(path, guess, current, state):
 def movie_updates(path, guess, current, state):
   updates = {}
   queue_differences(updates, current, {"series": guess["series"]})
+  if not needs_lookups(state.args):
+    return updates
   match = match_movie(guess, state.args, state.cache)
   if not match:
     warn(f"No TMDB match found for {path}, using its filename.")
