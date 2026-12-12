@@ -25,7 +25,7 @@ def load_ignore_spec(root):
     )
     return None
   with open(ignore_path, encoding="utf-8") as f:
-    return pathspec.PathSpec.from_lines("gitwildmatch", f)
+    return pathspec.GitIgnoreSpec.from_lines(f)
 
 
 def is_ignored(spec, root, path):

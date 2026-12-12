@@ -124,7 +124,8 @@ def flush_group(queue_f, entries, counts, write_all=False):
   else report each OK. `entries` is a list of (file, fields, previous,
   changed), or None for a file that couldn't be scanned."""
   scanned = [entry for entry in entries if entry is not None]
-  counts["error"] += len(entries) - len(scanned)
+  if len(scanned) < len(entries):
+    counts["error"] += len(entries) - len(scanned)
   write_all = write_all or any(changed for *_rest, changed in scanned)
   for file, fields, previous, changed in scanned:
     counts["queued" if changed else "ok"] += 1
