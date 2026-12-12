@@ -139,6 +139,12 @@ A `.curignore` file in a library's root works like a `.gitignore`
 - `tweak <path>`: open the current tags of a file, or every media file
   in a folder, in `$EDITOR` (in the same layout as the queue). Save and
   quit to write the fields you changed. Use `--dry-run` to preview.
+- `rip <root>`: listen for discs and rip each one into root as it's
+  inserted, until you press `q`. DVDs/Blu-rays are encoded with
+  HandBrakeCLI (every episode, or the main feature), audio CDs ripped
+  with cdparanoia and named via MusicBrainz or CD-Text, and other discs
+  imaged to `.iso`. Interrupted rips resume when the disc is reinserted.
+  Logs go to `tmp/`; `rip -h` lists its settings and the tools it needs.
 - `normalize <root>`: even out the loudness of all audio files.
 - `convert <root> <from> <to>`: re-encode audio or remux video from
   `<from>` format to `<to>`, keeping tags. Examples:

@@ -16,6 +16,12 @@ from .lookups import TMDB_KEY_ENV
 from .music import QUEUE_FIELDS as SONG_FIELDS
 from .musicbrainz import CONTACT_ENV
 from .rename import DEFAULT_SEASON_FOLDER, run_rename
+from .rip import run_rip
+from .ripper import (
+    AUDIO_FORMAT_ENV, AUDIO_FORMATS, DEFAULT_PRESET, DEFAULT_VIDEO_FORMAT,
+    EJECT_ENV, INPROGRESS_DIR, POST_CMD_ENV, PRESET_ENV, RIP_LOG,
+    VIDEO_FORMAT_ENV,
+)
 from .scan import (
     DEFAULT_SEASON_THRESHOLD, SEASON_THRESHOLD_ENV, run_scan,
 )
@@ -45,6 +51,23 @@ environment variables:
   {SEASON_THRESHOLD_ENV}     folders with more than this many videos
                                are tried as a TV season before movies
                                (default: {DEFAULT_SEASON_THRESHOLD})
+"""
+
+
+RIP_EPILOG = f"""\
+Video DVDs/Blu-rays are encoded with HandBrakeCLI (every title if the
+disc looks like TV episodes, else the main feature), audio CDs ripped
+with cdparanoia and named from MusicBrainz or CD-Text, and other discs
+imaged to .iso. Unfinished rips wait in <root>/{INPROGRESS_DIR} and
+resume when their disc is reinserted. Log: {RIP_LOG}
+
+environment variables:
+  {PRESET_ENV}        HandBrake preset (default: {DEFAULT_PRESET})
+  {VIDEO_FORMAT_ENV}  video container (default: {DEFAULT_VIDEO_FORMAT})
+  {AUDIO_FORMAT_ENV}  {" or ".join(AUDIO_FORMATS)} (default: {AUDIO_FORMATS[0]})
+  {EJECT_ENV}         eject finished discs (default: true)
+  {POST_CMD_ENV}      run as CMD DIR video|audio|data after each rip
+  {CONTACT_ENV}  names CDs via MusicBrainz
 """
 
 
@@ -99,6 +122,15 @@ def add_tweak_args(subparsers):
   )
   tweak_p.add_argument("path", help="A media file, or a folder of them.")
   add_dry_run_arg(tweak_p)
+
+
+def add_rip_args(subparsers):
+  rip_p = subparsers.add_parser(
+      "rip", help="Rip discs as they're inserted, until q is pressed.",
+      epilog=RIP_EPILOG,
+      formatter_class=argparse.RawDescriptionHelpFormatter,
+  )
+  add_root_arg(rip_p, "Folder to put finished rips in.")
 
 
 def add_normalize_args(subparsers):
@@ -161,13 +193,14 @@ STEP_HANDLERS = {
     "convert": run_convert,
     "rename": run_rename,
     "tweak": run_tweak,
+    "rip": run_rip,
 }
 
 
 def build_arg_parser(prog, doc):
   return build_parser(prog, doc, (
       add_scan_args, add_check_parser, add_apply_args,
-      add_tweak_args, add_normalize_args, add_convert_args,
+      add_tweak_args, add_rip_args, add_normalize_args, add_convert_args,
       add_rename_args,
   ))
 
