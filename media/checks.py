@@ -1,4 +1,4 @@
-"""The `check` step's checks for tracks, episodes and movies."""
+"""The `check` step's checks for songs, episodes and movies."""
 
 from datetime import date
 from functools import partial
@@ -8,7 +8,7 @@ from common import check as chk
 from common.queue import read_root_header
 from common.text import leading_int
 
-from .kinds import EPISODE, MOVIE, TRACK, entry_type
+from .kinds import EPISODE, MOVIE, SONG, entry_type
 from .music import (
     album_group_key, featured_artists, is_later_disc, normalize_track,
     strip_filename_track_prefix, track_number_from_filename,
@@ -23,7 +23,7 @@ EARLIEST_FILM_YEAR = 1870
 FUTURE_YEARS_ALLOWED = 2
 
 # ---------------------------------------------------------------------------
-# Tracks
+# Songs
 # ---------------------------------------------------------------------------
 
 TRACK_NUMBER = ("tracknumber", "track number")
@@ -38,7 +38,7 @@ def parse_track_total(raw):
 
 
 def check_inconsistent_totals(lines, stats, album_dir, group):
-  """Warn if an album's tracks disagree on the "/N" total."""
+  """Warn if an album's songs disagree on the "/N" total."""
   totals = chk.group_field_values(group, "tracknumber", parse_track_total)
   if len(totals) < 2:
     return
@@ -47,7 +47,7 @@ def check_inconsistent_totals(lines, stats, album_dir, group):
       for total, files in totals.items()
   ]
   message = (
-      f"{album_dir}: tracks disagree on the total track count: "
+      f"{album_dir}: songs disagree on the total track count: "
       f"{', '.join(parts)}."
   )
   chk.warn_fields(lines, stats, message, [
@@ -63,7 +63,7 @@ def check_album(lines, stats, album_dir, group):
       lines, stats, album_dir, group, *TRACK_NUMBER, normalize_track,
   )
   check_inconsistent_totals(lines, stats, album_dir, group)
-  # Not artist: featured artists vary per track, and
+  # Not artist: featured artists vary per song, and
   # check_artist_matches_folder covers the main artist.
   chk.check_inconsistent(lines, stats, album_dir, group, "album")
   chk.check_inconsistent(lines, stats, album_dir, group, "genre")
@@ -102,9 +102,9 @@ def filename_has_disc_track(lines, file):
       Path(file).stem) == old
 
 
-def check_track(root, lines, stats, file, fields, group):
-  """Per-track checks. Titles aren't checked against the album:
-  eponymous tracks are common."""
+def check_song(root, lines, stats, file, fields, group):
+  """Per-song checks. Titles aren't checked against the album:
+  eponymous songs are common."""
   # Many albums have no MusicBrainz tags, so a null genre is normal.
   chk.check_null_and_blank_fields(lines, stats, file, {
       key: value for key, value in fields.items()
@@ -203,14 +203,14 @@ def check_movie(lines, stats, file, fields, group):
 # ---------------------------------------------------------------------------
 
 GROUP_CHECKS = {
-    TRACK: check_album, EPISODE: check_episode_group,
+    SONG: check_album, EPISODE: check_episode_group,
     MOVIE: check_movie_group,
 }
 
 
 def group_key(file, fields):
-  """Tracks group by album, merging disc folders; videos by folder."""
-  if entry_type(file, fields) == TRACK:
+  """Songs group by album, merging disc folders; videos by folder."""
+  if entry_type(file, fields) == SONG:
     return album_group_key(file)
   return chk.parent_dir(file)
 
@@ -222,8 +222,8 @@ def check_group(lines, stats, group_dir, group):
 
 def check_entry(root, lines, stats, file, fields, group):
   kind = entry_type(file, fields)
-  if kind == TRACK:
-    check_track(root, lines, stats, file, fields, group)
+  if kind == SONG:
+    check_song(root, lines, stats, file, fields, group)
   elif kind == EPISODE:
     check_episode(lines, stats, file, fields, group)
   else:

@@ -1,4 +1,4 @@
-"""MusicBrainz lookups: an album's tracks, credits and genre."""
+"""MusicBrainz lookups: an album's songs, credits and genre."""
 
 import re
 
@@ -42,20 +42,20 @@ def release_track_count(release):
   )
 
 
-def release_rank(release, track_count):
+def release_rank(release, song_count):
   """Sort key putting the likeliest release for a folder of
-  `track_count` files (if known) first: closest track count, then
+  `song_count` files (if known) first: closest track count, then
   albums over singles, then official over bootleg or promo."""
   group = release.get("release-group") or {}
   return (
-      abs(release_track_count(release) - track_count)
-      if track_count else 0,
+      abs(release_track_count(release) - song_count)
+      if song_count else 0,
       group.get("primary-type") != "Album",
       release.get("status") != "Official",
   )
 
 
-def find_release_id(artist_name, album_name, track_count=None):
+def find_release_id(artist_name, album_name, song_count=None):
   """The best release matching the folder names, or None. A strict
   (exact phrase) search goes first: loose searches OR every word, so
   "Pearl Jam" by Pearl Jam ranks "Jam Jam" by anyone first. Either
@@ -73,7 +73,7 @@ def find_release_id(artist_name, album_name, track_count=None):
     ]
     if candidates:
       best = min(candidates,
-                 key=lambda r: release_rank(r, track_count))
+                 key=lambda r: release_rank(r, song_count))
       return best["id"]
   return None
 
@@ -152,13 +152,13 @@ def release_genre(release):
 
 
 def recognize_via_musicbrainz_text(artist_name, album_name,
-                                   track_count=None):
+                                   song_count=None):
   """{position: {"title", "artists", "genre"}} for an album, or None.
   Positions restart on each medium (disc, vinyl side), so each is
   offset by the earlier media's track counts: with 5 tracks on side
-  A, B2 is position 7. "genre" is the album's, so every track shares
+  A, B2 is position 7. "genre" is the album's, so every song shares
   it."""
-  release_id = find_release_id(artist_name, album_name, track_count)
+  release_id = find_release_id(artist_name, album_name, song_count)
   if not release_id:
     return None
   full = musicbrainzngs.get_release_by_id(
@@ -166,40 +166,40 @@ def recognize_via_musicbrainz_text(artist_name, album_name,
       includes=["recordings", "artist-credits", "release-groups"],
   )
   genre = release_genre(full["release"])
-  track_map = {}
+  song_map = {}
   offset = 0
   for medium in full["release"].get("medium-list", []):
     tracks = medium.get("track-list", [])
     for track in tracks:
       recording = track["recording"]
-      track_map[offset + int(track["position"])] = {
+      song_map[offset + int(track["position"])] = {
           "title": recording["title"],
           "artists": credited_artists(recording),
           "genre": genre,
       }
     offset += len(tracks)
-  return track_map or None
+  return song_map or None
 
 
-def album_tracks(artist_name, album_name, args, cache, track_count=None):
-  """MusicBrainz's track map for an album (cached), or None."""
+def album_songs(artist_name, album_name, args, cache, song_count=None):
+  """MusicBrainz's song map for an album (cached), or None."""
   if not musicbrainzngs or args.no_musicbrainz:
     return None
   return cached(
       cache, (artist_name, album_name),
       lambda: recognize_via_musicbrainz_text(
-          artist_name, album_name, track_count,
+          artist_name, album_name, song_count,
       ),
       f"MusicBrainz search for {artist_name}/{album_name}",
   )
 
 
-def locate_track(track_map, filename_track, filename_title):
-  """A file's position in `track_map`: its filename's track number
+def locate_song(song_map, filename_track, filename_title):
+  """A file's position in `song_map`: its filename's track number
   if listed, else the closest title, else None."""
-  if filename_track in track_map:
+  if filename_track in song_map:
     return filename_track
   if not filename_title:
     return None
-  titles = {pos: data["title"] for pos, data in track_map.items()}
+  titles = {pos: data["title"] for pos, data in song_map.items()}
   return best_fuzzy_match(titles, filename_title)

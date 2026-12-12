@@ -16,7 +16,7 @@ def make_library(root):
   for rel in ("A/B/1.mkv", "A/B/2.mkv", "Skip/x.mkv", "A/B/junk.tmp"):
     (root / rel).parent.mkdir(parents=True, exist_ok=True)
     (root / rel).write_text(rel)
-  (root / ".curatorignore").write_text("Skip/\n*.tmp\n")
+  (root / ".curignore").write_text("Skip/\n*.tmp\n")
   return root
 
 
@@ -85,7 +85,7 @@ def test_apply_queue_skips_ignored_missing_and_failures(tmp_path, capsys):
   assert (counts["applied"], counts["ignored"], counts["error"]) == \
       (1, 1, 2)
   err = capsys.readouterr().err
-  assert "Ignored by .curatorignore, skipping" in err
+  assert "Ignored by .curignore, skipping" in err
   assert "File not found" in err
   assert "disk on fire" in err
 

@@ -7,7 +7,7 @@ from common.ui import outcome
 
 from .art import apply_album_art
 from .kinds import is_audio
-from .music import write_track_fields
+from .music import write_song_fields
 from .subtitles import apply_subtitles
 from .video import write_tags
 
@@ -15,7 +15,7 @@ from .video import write_tags
 def write_entry(path, fields):
   """Write a queue entry's `fields` to `path`'s tags."""
   if is_audio(path):
-    write_track_fields(path, fields)
+    write_song_fields(path, fields)
   else:
     write_tags(path, fields)
 

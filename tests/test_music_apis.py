@@ -121,8 +121,8 @@ def test_recognize_numbers_later_media_after_earlier_ones(fake_mb,
   ]}}
   monkeypatch.setattr(fake_mb, "get_release_by_id",
                       lambda _id, includes: release)
-  track_map = musicbrainz.recognize_via_musicbrainz_text("Artist A", "Album")
-  assert {pos: data["title"] for pos, data in track_map.items()} == {
+  song_map = musicbrainz.recognize_via_musicbrainz_text("Artist A", "Album")
+  assert {pos: data["title"] for pos, data in song_map.items()} == {
       1: "A1", 2: "A2", 3: "A3", 4: "B1", 5: "B2",
   }
 
@@ -130,19 +130,19 @@ def test_recognize_numbers_later_media_after_earlier_ones(fake_mb,
 def test_genre_falls_back_to_artist_tags(fake_mb, monkeypatch):
   monkeypatch.setattr(fake_mb, "get_release_group_by_id",
                       lambda _id, includes: {"release-group": {}})
-  track_map = musicbrainz.recognize_via_musicbrainz_text("Artist A", "Album")
-  assert track_map[1]["genre"] == "Funk"
+  song_map = musicbrainz.recognize_via_musicbrainz_text("Artist A", "Album")
+  assert song_map[1]["genre"] == "Funk"
 
 
-def test_genre_lookup_failure_keeps_tracks(fake_mb, monkeypatch,
+def test_genre_lookup_failure_keeps_songs(fake_mb, monkeypatch,
                                            capsys):
   def fail(_id, includes):
     raise OSError("down")
   monkeypatch.setattr(fake_mb, "get_release_group_by_id", fail)
   monkeypatch.setattr(fake_mb, "get_artist_by_id", fail)
-  track_map = musicbrainz.recognize_via_musicbrainz_text("Artist A", "Album")
-  assert track_map[2]["title"] == "Second Song"
-  assert track_map[2]["genre"] is None
+  song_map = musicbrainz.recognize_via_musicbrainz_text("Artist A", "Album")
+  assert song_map[2]["title"] == "Second Song"
+  assert song_map[2]["genre"] is None
   assert "tag lookup failed" in capsys.readouterr().err
 
 
@@ -203,9 +203,9 @@ def test_find_release_prefers_closest_track_count(fake_mb):
       release("album", "Album", "Official", 15),
       release("double", "Album", "Official", 9, 9),
   ]
-  assert musicbrainz.find_release_id("A", "B", track_count=15) == "album"
-  assert musicbrainz.find_release_id("A", "B", track_count=17) == "double"
-  assert musicbrainz.find_release_id("A", "B", track_count=2) == "single"
+  assert musicbrainz.find_release_id("A", "B", song_count=15) == "album"
+  assert musicbrainz.find_release_id("A", "B", song_count=17) == "double"
+  assert musicbrainz.find_release_id("A", "B", song_count=2) == "single"
   # Unknown count: the first official album.
   assert musicbrainz.find_release_id("A", "B") == "album"
 
@@ -215,29 +215,29 @@ def test_find_release_prefers_closest_track_count(fake_mb):
     (None, "second song", 2),  # else fuzzy title matching
     (None, "nothing like it", None),
 ])
-def test_locate_track(fake_mb, filename_track, filename_title,
+def test_locate_song(fake_mb, filename_track, filename_title,
                       expected):
-  track_map = musicbrainz.album_tracks(
+  song_map = musicbrainz.album_songs(
       "Artist A", "Album", Namespace(no_musicbrainz=False), {},
   )
-  assert musicbrainz.locate_track(
-      track_map, filename_track, filename_title) == expected
+  assert musicbrainz.locate_song(
+      song_map, filename_track, filename_title) == expected
 
 
-def test_album_tracks_cached_and_optional(fake_mb):
+def test_album_songs_cached_and_optional(fake_mb):
   cache = {}
   args = Namespace(no_musicbrainz=False)
-  musicbrainz.album_tracks("A", "B", args, cache)
-  musicbrainz.album_tracks("A", "B", args, cache)
+  musicbrainz.album_songs("A", "B", args, cache)
+  musicbrainz.album_songs("A", "B", args, cache)
   assert fake_mb.searches == [("A", "B")]
-  assert musicbrainz.album_tracks(
+  assert musicbrainz.album_songs(
       "A", "B", Namespace(no_musicbrainz=True), {}) is None
 
 
-def test_apply_track_match():
+def test_apply_song_match():
   updates = {}
   match = {"title": "Second Song", "artists": ["Artist A", "Guest"]}
-  music.apply_track_match(
+  music.apply_song_match(
       updates, {"title": "second song", "tracknumber": "1"}, 2, match,
   )
   assert updates == {"title": "Second Song", "tracknumber": "2"}
@@ -272,7 +272,7 @@ def test_scan_queues_musicbrainz_changes_and_art(fake_mb, monkeypatch,
       musicbrainz=True, art=True,
   ))
   assert load_queue(queue) == {"Artist A/Album/02 - second.mp3": {
-      "type": "track", "album": "Album", "artist": "Artist A, Guest",
+      "type": "song", "album": "Album", "artist": "Artist A, Guest",
       "genre": "Hip Hop",
       "title": "Second Song", "tracknumber": 2,
   }}
@@ -295,10 +295,10 @@ def test_scan_only_queues_given_fields(fake_mb, monkeypatch, tmp_path):
   ))
   assert load_queue(queue) == {
       "Artist A/Album/01 - first song.mp3": {
-          "type": "track", "genre": "Rock", "title": "First Song",
+          "type": "song", "genre": "Rock", "title": "First Song",
       },
       "Artist A/Album/02 - second.mp3": {
-          "type": "track", "genre": "Hip Hop", "title": "Second Song",
+          "type": "song", "genre": "Hip Hop", "title": "Second Song",
       },
   }
   assert not art_dir.exists()  # --fields skips album art
@@ -314,7 +314,7 @@ def test_scan_only_folder_fields_skips_musicbrainz(fake_mb, tmp_path):
                                 musicbrainz=True))
   assert load_queue(queue) == {
       "Artist A/Album/01 - first song.mp3": {
-          "type": "track", "album": "Album",
+          "type": "song", "album": "Album",
       },
   }
   assert fake_mb.searches == []
@@ -336,8 +336,8 @@ def test_scan_subfolder_queues_every_file_in_it(fake_mb, tmp_path):
 
   assert scan_only() == {}  # every album tag is already right
   assert scan_only("--only", "Artist A") == {
-      "Artist A/Album/01 - a.mp3": {"type": "track", "album": "Album"},
-      "Artist A/Other/01 - b.mp3": {"type": "track", "album": "Other"},
+      "Artist A/Album/01 - a.mp3": {"type": "song", "album": "Album"},
+      "Artist A/Other/01 - b.mp3": {"type": "song", "album": "Other"},
   }
   assert set(scan_only("--only", root / "Artist A" / "Other")) == {
       "Artist A/Other/01 - b.mp3",
@@ -353,7 +353,7 @@ def test_scan_queues_existing_tags_when_unmatched(tmp_path, capsys):
   queue = tmp_path / "q.yml"
   scan.run_scan(music_scan_args(root, queue))
   assert load_queue(queue) == {"Artist A/Album/03 - song.mp3": {
-      "type": "track", "album": "Album", "artist": "Artist A", "genre": None,
+      "type": "song", "album": "Album", "artist": "Artist A", "genre": None,
       "title": "Song", "tracknumber": 3,
   }}
   assert "  genre: null\n" in queue.read_text(encoding="utf-8")
@@ -393,7 +393,7 @@ def test_scan_numbers_disc_folders_across_the_album(fake_mb,
   assert entries["Artist A/Album (Disc 1)/01 - first song.mp3"][
       "tracknumber"] == 1
   assert entries["Artist A/Album (Disc 2)/01 - second song.mp3"] == {
-      "type": "track", "album": "Album", "artist": "Artist A, Guest",
+      "type": "song", "album": "Album", "artist": "Artist A, Guest",
       "genre": "Hip Hop",
       "title": "Second Song", "tracknumber": 2,
   }

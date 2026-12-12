@@ -10,8 +10,8 @@ from common.ui import note, warn
 
 from .kinds import EPISODE, EPISODE_ONLY_FIELDS, MOVIE, is_audio, is_video
 from .library import iter_media_files, iter_media_folders
-from .music import get_tags, load_track
-from .music import render_filename as render_track_filename
+from .music import get_tags, load_song
+from .music import render_filename as render_song_filename
 from .subtitles import sidecar_subtitles
 from .video import read_tags
 
@@ -54,12 +54,12 @@ def rename_video(path, template, tags, dry_run=False):
   move(path, new_path, dry_run)
 
 
-def rename_track(path, template, dry_run=False):
-  handle = load_track(path)
+def rename_song(path, template, dry_run=False):
+  handle = load_song(path)
   if handle is None:
     warn(f"Could not read tags, skipping: {path}")
     return
-  new_name = render_track_filename(template, path, get_tags(handle))
+  new_name = render_song_filename(template, path, get_tags(handle))
   new_path = rename_target(path, new_name)
   if new_path:
     move(path, new_path, dry_run)
@@ -68,8 +68,8 @@ def rename_track(path, template, dry_run=False):
 def rename_file(path, args):
   """Rename one media file with its kind's template, if given."""
   if is_audio(path):
-    if args.tracks:
-      rename_track(path, args.tracks, args.dry_run)
+    if args.songs:
+      rename_song(path, args.songs, args.dry_run)
     return
   tags = read_tags(path)
   kind = video_tag_kind(tags)
@@ -101,11 +101,11 @@ def rename_season_dir(season_dir, videos, template, dry_run=False):
 
 
 def run_rename(args):
-  """Rename tracks, episodes and movies (and optionally season
+  """Rename songs, episodes and movies (and optionally season
   folders) from their tags via their templates."""
-  if not (args.tracks or args.episodes or args.movies
+  if not (args.songs or args.episodes or args.movies
           or args.season_folders):
-    note("give --tracks, --episodes, --movies and/or --season-folders "
+    note("give --songs, --episodes, --movies and/or --season-folders "
          "-- nothing to do.")
     return
   root = Path(args.root)

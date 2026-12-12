@@ -10,7 +10,7 @@ try:
 except ImportError:
   pathspec = None
 
-IGNORE_FILENAME = ".curatorignore"
+IGNORE_FILENAME = ".curignore"
 
 
 def load_ignore_spec(root):

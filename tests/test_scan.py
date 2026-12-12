@@ -119,7 +119,7 @@ def test_scan_mixed_library(tmp_path, monkeypatch, answer, capsys):
   scan.run_scan(scan_args(root, queue, tvmaze=True))
   entries = load_queue(queue)
   types = {file: fields["type"] for file, fields in entries.items()}
-  assert types["Music/Artist/Album/01 - One.mp3"] == "track"
+  assert types["Music/Artist/Album/01 - One.mp3"] == "song"
   assert "Music/Artist/Album/Making Of.mkv" not in types
   assert types["TV/Show/Season 1/S01E09 - Part J.mkv"] == "episode"
   assert types["Movies/Heat (1995).mkv"] == "movie"
@@ -146,7 +146,7 @@ def test_scan_library_root_is_an_album(tmp_path):
 
 
 def test_check_groups_by_type():
-  assert checks.group_key("A/B (Disc 2)/x.mp3", {"type": "track"}) == \
+  assert checks.group_key("A/B (Disc 2)/x.mp3", {"type": "song"}) == \
       Path("A/B")
   assert checks.group_key("A/B (Disc 2)/x.mkv", {"type": "episode"}) == \
       Path("A/B (Disc 2)")

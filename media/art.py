@@ -18,7 +18,7 @@ from common.files import iter_queued_files
 from common.http import TIMEOUT, USER_AGENT
 from common.ui import missing_package, report, warn
 
-from .music import album_identity, album_track_count
+from .music import album_identity, album_song_count
 from .musicbrainz import configure_musicbrainz, find_release_id
 
 DEFAULT_ART_DIR = str(Path(DEFAULT_TMP_DIR) / "art")
@@ -70,14 +70,14 @@ def save_album_art(image_bytes, dest_path):
 
 
 def download_album_art(artist_name, album_name, dest_dir, filename,
-                       track_count=None):
+                       song_count=None):
   """Save an album's cover art as dest_dir/filename. Errors are
   warned about, never raised."""
   dest_dir.mkdir(parents=True, exist_ok=True)
   art_path = dest_dir / filename
   album_key = f"{artist_name}/{album_name}"
   try:
-    release_id = find_release_id(artist_name, album_name, track_count)
+    release_id = find_release_id(artist_name, album_name, song_count)
   except Exception as exc:
     warn(f"MusicBrainz release search failed for {album_key}: {exc}")
     return
@@ -122,7 +122,7 @@ def queue_album_art(root, art_dir, filename, contact, album_dirs):
     album_name, _offset = album_identity(album_dir)
     dest_dir = Path(art_dir) / album_dir.relative_to(root)
     download_album_art(album_dir.parent.name, album_name, dest_dir,
-                       filename, album_track_count(album_dir))
+                       filename, album_song_count(album_dir))
 
 
 def apply_album_art(root, art_dir, dry_run=False):

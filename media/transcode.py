@@ -68,7 +68,7 @@ def run_convert(args):
 
 
 def run_normalize(args):
-  """Normalize every track's loudness with ffmpeg's loudnorm."""
+  """Normalize every song's loudness with ffmpeg's loudnorm."""
   if not require_ffmpeg("normalize loudness"):
     return
   filter_arg = (
@@ -79,5 +79,5 @@ def run_normalize(args):
   process_each(
       iter_media_files(root, subfolder, is_audio), str,
       lambda path: reencode(path, filter_arg=filter_arg),
-      "normalize", "track", args.dry_run,
+      "normalize", "song", args.dry_run,
   )

@@ -15,8 +15,8 @@ from common.text import (
 )
 from common.ui import warn
 
-from .kinds import TRACK, is_audio, with_type
-from .musicbrainz import album_tracks, locate_track
+from .kinds import SONG, is_audio, with_type
+from .musicbrainz import album_songs, locate_song
 
 QUEUE_FIELDS = ("album", "artist", "genre", "title", "tracknumber")
 # Queue fields scan takes from folder names alone, without MusicBrainz.
@@ -32,7 +32,7 @@ WAV_FRAMES = {"album": TALB, "artist": TPE1, "genre": TCON, "title": TIT2,
               "tracknumber": TRCK}
 
 
-def load_track(path):
+def load_song(path):
   """An opaque tag handle for `path`, or None if unreadable."""
   if path.suffix.lower() == ".wav":
     return ("wav", mutagen.File(str(path)))
@@ -89,8 +89,8 @@ def set_tags(handle, updates):
   audio.save()
 
 
-def read_track_tags(path):
-  handle = load_track(path)
+def read_song_tags(path):
+  handle = load_song(path)
   if handle is None:
     raise RuntimeError("could not read tags")
   return get_tags(handle)
@@ -101,7 +101,7 @@ def read_track_tags(path):
 # ---------------------------------------------------------------------------
 
 # "Track 3", "track03", "01 - Song", "3 Song" -- but not 3+ digit runs
-# like "400 Lux" or "1999"; albums rarely pass 99 tracks.
+# like "400 Lux" or "1999"; albums rarely pass 99 songs.
 FILENAME_TRACK_RE = re.compile(
     r"^\s*(?:track[\s_.-]*)?0*(\d{1,2})\b", re.IGNORECASE,
 )
@@ -164,7 +164,7 @@ def render_filename(template, path, tags):
 
 # ---------------------------------------------------------------------------
 # Multi-disc albums: sibling "Album (Disc 1)", "Album (Disc 2)", ...
-# folders are one album, "Album". Filenames number tracks per disc; the
+# folders are one album, "Album". Filenames number songs per disc; the
 # queue numbers them across the whole album.
 # ---------------------------------------------------------------------------
 
@@ -193,7 +193,7 @@ def sibling_discs(album_dir):
 
 def album_identity(album_dir):
   """(album name, track offset) for album_dir. A disc of a
-  multi-disc album is named for the whole album, and its tracks come
+  multi-disc album is named for the whole album, and its songs come
   after every audio file on the earlier discs."""
   discs = sibling_discs(album_dir)
   if not discs:
@@ -210,7 +210,7 @@ def count_audio_files(album_dir):
   return sum(1 for f in iter_files(album_dir) if is_audio(f))
 
 
-def album_track_count(album_dir):
+def album_song_count(album_dir):
   """Audio files in album_dir's whole album, every disc included."""
   discs = sibling_discs(album_dir) or {1: album_dir}
   return sum(count_audio_files(d) for d in discs.values())
@@ -231,7 +231,7 @@ def is_later_disc(file):
 # scan
 # ---------------------------------------------------------------------------
 
-def apply_track_match(updates, current, pos, match):
+def apply_song_match(updates, current, pos, match):
   """Queue MusicBrainz's title/number where they differ."""
   if should_replace(match["title"], current.get("title")):
     updates["title"] = match["title"]
@@ -255,7 +255,7 @@ def full_artist(artist_name, credited):
 
 
 def queue_genre(updates, current, genre):
-  """Queue MusicBrainz's genre for tracks without one; existing
+  """Queue MusicBrainz's genre for songs without one; existing
   genres are kept."""
   if genre and not (current.get("genre") or "").strip():
     updates["genre"] = genre
@@ -296,13 +296,13 @@ def compute_scan_change(root, path, args, cache):
   MusicBrainz can't match count as changed, so they're queued with
   their existing tags (missing ones null) for check to flag."""
   path = Path(path).absolute()
-  current = read_track_tags(path)
+  current = read_song_tags(path)
   artist_name = path.parent.parent.name
   if path.parent not in cache:
     cache[path.parent] = (
-        *album_identity(path.parent), album_track_count(path.parent),
+        *album_identity(path.parent), album_song_count(path.parent),
     )
-  album_name, track_offset, track_count = cache[path.parent]
+  album_name, track_offset, song_count = cache[path.parent]
   filename_track = track_number_from_filename(path.stem)
   if filename_track is not None:
     filename_track += track_offset
@@ -318,20 +318,20 @@ def compute_scan_change(root, path, args, cache):
     fields, previous = build_queue_fields(
         current, updates, keys, coerce_queue_field,
     )
-    return file, with_type(TRACK, fields), previous, bool(updates)
-  track_map = album_tracks(
-      artist_name, album_name, args, cache, track_count,
+    return file, with_type(SONG, fields), previous, bool(updates)
+  song_map = album_songs(
+      artist_name, album_name, args, cache, song_count,
   ) or {}
-  pos = locate_track(track_map, filename_track, filename_title)
+  pos = locate_song(song_map, filename_track, filename_title)
   if pos is None:
     warn(f"No MusicBrainz match found for {path} -- queuing its "
          f"existing tags.")
   else:
-    apply_track_match(updates, current, pos, track_map[pos])
-  credited = track_map[pos]["artists"] if pos is not None else None
+    apply_song_match(updates, current, pos, song_map[pos])
+  credited = song_map[pos]["artists"] if pos is not None else None
   queue_artist(updates, current, artist_name, credited)
   if pos is not None:
-    queue_genre(updates, current, track_map[pos].get("genre"))
+    queue_genre(updates, current, song_map[pos].get("genre"))
   queue_filename_track(updates, current, filename_track)
   updates = restrict_updates(updates, keys)
   # Unmatched files are always queued, so check flags their nulls.
@@ -339,7 +339,7 @@ def compute_scan_change(root, path, args, cache):
   fields, previous = build_queue_fields(
       current, updates, keys, coerce_queue_field,
   )
-  return file, with_type(TRACK, fields), previous, changed
+  return file, with_type(SONG, fields), previous, changed
 # ---------------------------------------------------------------------------
 # apply
 # ---------------------------------------------------------------------------
@@ -354,11 +354,11 @@ def queue_fields_to_tag_updates(fields):
   return updates
 
 
-def write_track_fields(path, fields):
+def write_song_fields(path, fields):
   updates = queue_fields_to_tag_updates(fields)
   if not updates:
     return
-  handle = load_track(path)
+  handle = load_song(path)
   if handle is None:
     raise RuntimeError("could not read tags")
   set_tags(handle, updates)
@@ -369,7 +369,7 @@ def write_track_fields(path, fields):
 def reencode(path, filter_arg=None, new_suffix=None):
   """Re-encode `path` in place, or as `new_suffix`, keeping its tags.
   Returns the final path."""
-  tags = read_track_tags(path)
+  tags = read_song_tags(path)
   tmp_out = temp_output_path(path, new_suffix)
   cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(path),
          "-map_metadata", "0"]
@@ -377,7 +377,7 @@ def reencode(path, filter_arg=None, new_suffix=None):
     cmd += ["-af", filter_arg]
   run_ffmpeg(cmd + [str(tmp_out)], tmp_out)
   final_path = replace_with(path, tmp_out, new_suffix)
-  out_handle = load_track(final_path)
+  out_handle = load_song(final_path)
   if out_handle is not None:
     set_tags(out_handle, {k: v for k, v in tags.items() if v})
   return final_path

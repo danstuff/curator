@@ -3,7 +3,7 @@
 import pytest
 
 from media import library
-from media.kinds import EPISODE, MOVIE, TRACK, entry_type
+from media.kinds import EPISODE, MOVIE, SONG, entry_type
 
 
 def touch(root, *rels):
@@ -32,7 +32,7 @@ def test_walk_is_depth_first_deepest_first(tmp_path):
 def test_walk_skips_non_media_and_ignored(tmp_path):
   touch(tmp_path, "A/notes.txt", "A/cover.jpg", "Skip/x.mp3",
         "Keep/deep/er/x.flac")
-  (tmp_path / ".curatorignore").write_text("Skip/\n")
+  (tmp_path / ".curignore").write_text("Skip/\n")
   assert walk(tmp_path) == [("Keep/deep/er", ["x.flac"])]
 
 
@@ -78,7 +78,7 @@ def test_folder_media_warns(tmp_path, capsys):
 
 @pytest.mark.parametrize("file, fields, kind", [
     ("a/b.mkv", {"type": "movie", "show": "S"}, MOVIE),
-    ("a/b.mp3", {"title": "T"}, TRACK),
+    ("a/b.mp3", {"title": "T"}, SONG),
     ("a/b.mkv", {"season": 1}, EPISODE),
     ("a/b.mkv", {"title": "T"}, MOVIE),
     ("a/b.mkv", {"type": "bogus", "episode": 2}, EPISODE),

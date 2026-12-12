@@ -26,7 +26,7 @@ QUEUE_HEADER = """\
 # Delete a field to skip just that change, or remove a whole file's entry
 # to skip that file entirely. File paths (relative to root) are the keys.
 # A "# was: ..." comment shows the field's previous value, where it had one.
-# The "type" line (track, episode or movie) is read by check and apply.
+# The "type" line (song, episode or movie) is read by check and apply.
 
 """
 

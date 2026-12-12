@@ -7,7 +7,7 @@ from media import checks, music
 from conftest import write_queue
 
 
-def test_track_parsing():
+def test_song_filename_parsing():
   assert music.track_number_from_filename("03 - Song") == 3
   assert music.track_number_from_filename("Track 7") == 7
   assert music.track_number_from_filename("1999") is None
@@ -47,7 +47,7 @@ def test_full_artist():
       "Beyonce, B"
 
 
-def test_check_track_warnings(tmp_path, answer, capsys):
+def test_check_song_warnings(tmp_path, answer, capsys):
   queue = write_queue(tmp_path / "q.yml", (
       "A/B/01 - One.mp3:\n  album: B\n  artist: A, Guest\n"
       "  title: One\n  tracknumber: 1\n"

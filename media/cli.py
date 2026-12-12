@@ -12,7 +12,7 @@ from .apply import run_apply
 from .art import ALBUM_ART_FILENAME, DEFAULT_ART_DIR, art_filename
 from .checks import run_check
 from .lookups import TMDB_KEY_ENV
-from .music import QUEUE_FIELDS as TRACK_FIELDS
+from .music import QUEUE_FIELDS as SONG_FIELDS
 from .musicbrainz import CONTACT_ENV
 from .rename import DEFAULT_SEASON_FOLDER, run_rename
 from .scan import DEFAULT_SEASON_THRESHOLD, run_scan
@@ -24,7 +24,7 @@ from .transcode import DEFAULT_LUFS, run_convert, run_normalize
 from .video import EPISODE_FIELDS, MOVIE_FIELDS
 
 # Every queue field, for --fields.
-ALL_FIELDS = tuple(dict.fromkeys(TRACK_FIELDS + EPISODE_FIELDS
+ALL_FIELDS = tuple(dict.fromkeys(SONG_FIELDS + EPISODE_FIELDS
                                  + MOVIE_FIELDS))
 ROOT_HELP = "Root folder of the media library, at any depth."
 SUBFOLDER_EXAMPLE = '"Music/Eagles" or "TV/Futurama/Season 02"'
@@ -122,7 +122,7 @@ def add_apply_args(subparsers):
 
 def add_normalize_args(subparsers):
   normalize_p = subparsers.add_parser(
-      "normalize", help="Normalize every audio track's loudness.",
+      "normalize", help="Normalize every song's loudness.",
   )
   add_root_arg(normalize_p, ROOT_HELP)
   normalize_p.add_argument(
@@ -146,8 +146,8 @@ def add_rename_args(subparsers):
   )
   add_root_arg(rename_p, ROOT_HELP)
   rename_p.add_argument(
-      "--tracks",
-      help="Track template, e.g. '%%num - %%title'. Placeholders: %%num, "
+      "--songs",
+      help="Song template, e.g. '%%num - %%title'. Placeholders: %%num, "
            "%%title, %%artist (main artist), %%features (featured "
            "artists), %%album, %%ext.",
   )

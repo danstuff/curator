@@ -93,13 +93,13 @@ def test_mmfignore_rules(tmp_path):
   (tmp_path / "keep" / "a.mkv").touch()
   (tmp_path / "keep" / "b.tmp").touch()
   (tmp_path / "skip" / "c.mkv").touch()
-  (tmp_path / ".curatorignore").write_text("skip/\n*.tmp\n")
+  (tmp_path / ".curignore").write_text("skip/\n*.tmp\n")
   spec = load_ignore_spec(tmp_path)
   kept = {
       p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*")
       if not is_ignored(spec, tmp_path, p)
   }
-  assert kept == {".curatorignore", "keep", "keep/a.mkv"}
+  assert kept == {".curignore", "keep", "keep/a.mkv"}
 
 
 def test_resolve_subfolder(tmp_path, monkeypatch):

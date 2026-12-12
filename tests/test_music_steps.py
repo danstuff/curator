@@ -17,13 +17,13 @@ TAGS = {
 
 
 def read_tags(path):
-  return music.get_tags(music.load_track(path))
+  return music.get_tags(music.load_song(path))
 
 
 @pytest.mark.parametrize("ext", [".mp3", ".flac", ".wav"])
 def test_tag_round_trip(tmp_path, ext):
   path = make_audio(tmp_path / f"song{ext}")
-  music.set_tags(music.load_track(path), TAGS)
+  music.set_tags(music.load_song(path), TAGS)
   assert read_tags(path) == TAGS
 
 
@@ -39,7 +39,7 @@ def library(tmp_path):
   root = tmp_path / "root"
   make_audio(root / "Artist A" / "Album" / "01 - one.mp3")
   make_audio(root / "Skip" / "Album" / "01 - x.mp3")
-  (root / ".curatorignore").write_text("Skip/\n")
+  (root / ".curignore").write_text("Skip/\n")
   return root
 
 
@@ -82,12 +82,12 @@ def test_queue_fields_to_tag_updates_skips_nulls():
 def test_rename(tmp_path, capsys):
   root = library(tmp_path)
   song = root / "Artist A" / "Album" / "01 - one.mp3"
-  music.set_tags(music.load_track(song), TAGS)
+  music.set_tags(music.load_song(song), TAGS)
   make_audio(root / "Artist A" / "Album" / "03 - Song.mp3")
-  rename.run_rename(cli_args("rename", root, "--tracks", "%num - %title"))
+  rename.run_rename(cli_args("rename", root, "--songs", "%num - %title"))
   assert "Rename target already exists" in capsys.readouterr().err
   assert song.exists()
-  rename.run_rename(cli_args("rename", root, "--tracks",
+  rename.run_rename(cli_args("rename", root, "--songs",
                              "%title (feat. %features)"))
   assert (root / "Artist A" / "Album" / "Song (feat. Guest).mp3").exists()
   assert (root / "Skip" / "Album" / "01 - x.mp3").exists()
@@ -98,17 +98,17 @@ def test_steps_honor_subfolder(tmp_path, capsys):
   inside = make_audio(root / "Artist A" / "Album" / "01 - in.mp3")
   outside = make_audio(root / "Artist B" / "Album" / "01 - out.mp3")
   for song in (inside, outside):
-    music.set_tags(music.load_track(song), TAGS)
+    music.set_tags(music.load_song(song), TAGS)
   sub = "Artist A/Album"
   transcode.run_normalize(Namespace(root=str(root), lufs=-16.0, dry_run=True,
                               subfolder=sub))
   transcode.run_convert(Namespace(root=str(root), from_ext="mp3",
                             to_ext="flac", dry_run=True, subfolder=sub))
   out = capsys.readouterr().out
-  assert "1 track(s) would be normalized" in out
+  assert "1 song(s) would be normalized" in out
   assert "1 file(s) would be converted" in out
   assert "out.mp3" not in out
-  rename.run_rename(cli_args("rename", root, "--tracks", "%title",
+  rename.run_rename(cli_args("rename", root, "--songs", "%title",
                              "--only", sub))
   assert (inside.parent / "Song.mp3").exists()
   assert outside.exists()
@@ -117,7 +117,7 @@ def test_steps_honor_subfolder(tmp_path, capsys):
 def test_convert_keeps_tags(tmp_path, capsys):
   root = tmp_path / "root"
   flac = make_audio(root / "Artist A" / "Album" / "song.flac")
-  music.set_tags(music.load_track(flac), TAGS)
+  music.set_tags(music.load_song(flac), TAGS)
   transcode.run_convert(Namespace(
       root=str(root), from_ext="FLAC", to_ext="mp3", dry_run=False,
       subfolder=None,
@@ -138,10 +138,10 @@ def test_convert_same_format_is_noop(tmp_path, capsys):
 def test_normalize_keeps_tags(tmp_path, capsys):
   root = tmp_path / "root"
   song = make_audio(root / "Artist A" / "Album" / "song.mp3")
-  music.set_tags(music.load_track(song), TAGS)
+  music.set_tags(music.load_song(song), TAGS)
   transcode.run_normalize(Namespace(root=str(root), lufs=-16.0, dry_run=False,
                               subfolder=None))
-  assert "1 track(s) normalized, 0 error(s)" in capsys.readouterr().out
+  assert "1 song(s) normalized, 0 error(s)" in capsys.readouterr().out
   assert read_tags(song) == TAGS
 
 
@@ -185,7 +185,7 @@ def test_check_accepts_disc_relative_filename_numbers(tmp_path,
 def test_dry_runs_change_nothing(tmp_path, capsys):
   root = library(tmp_path)
   song = root / "Artist A" / "Album" / "01 - one.mp3"
-  music.set_tags(music.load_track(song), TAGS)
+  music.set_tags(music.load_song(song), TAGS)
   before = song.read_bytes()
   queue = tmp_path / "q.yml"
   queue.write_text(f"# root: {root.resolve()}\n"
@@ -203,7 +203,7 @@ def test_dry_runs_change_nothing(tmp_path, capsys):
   transcode.run_convert(Namespace(root=str(root), from_ext="mp3",
                             to_ext="flac", dry_run=True,
                             subfolder=None))
-  rename.run_rename(cli_args("rename", root, "--tracks", "%title",
+  rename.run_rename(cli_args("rename", root, "--songs", "%title",
                              "--dry-run"))
 
   out = capsys.readouterr().out

@@ -5,7 +5,7 @@ from pathlib import Path
 from common.queue import TYPE_KEY
 
 # Queue entry types.
-TRACK = "track"
+SONG = "song"
 EPISODE = "episode"
 MOVIE = "movie"
 
@@ -43,10 +43,10 @@ def entry_type(file, fields):
   """A queue entry's type: its "type" field, else guessed from its
   extension and fields."""
   kind = fields.get(TYPE_KEY)
-  if kind in (TRACK, EPISODE, MOVIE):
+  if kind in (SONG, EPISODE, MOVIE):
     return kind
   if is_audio(Path(file)):
-    return TRACK
+    return SONG
   if EPISODE_ONLY_FIELDS & set(fields):
     return EPISODE
   return MOVIE

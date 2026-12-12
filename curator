@@ -10,14 +10,14 @@ Every folder directly holding media is scanned as a unit:
     .../<series>/<title>.<ext>               few videos: movies
 
 Folder names are trusted for artist/album, show/season and series.
-Track titles come from MusicBrainz, episodes from TVmaze and movies
+Song titles come from MusicBrainz, episodes from TVmaze and movies
 from TMDB; album art from the Cover Art Archive and missing subtitles
 from OpenSubtitles.
 
 scan only queues changes: metadata to tmp/changes.yml, art to tmp/art
 and subtitles to tmp/subtitles (tmp is relative to the current
 directory, not root). Steps that modify files take --dry-run to print
-what they'd change instead. A ".curatorignore" file in root
+what they'd change instead. A ".curignore" file in root
 (".gitignore" syntax) excludes matches from every step.
 
 See README.md for setup and examples.

@@ -26,7 +26,7 @@ from .art import queue_album_art
 from .kinds import EPISODE, MOVIE, is_audio, is_video, with_type
 from .library import AUDIO, folder_media, iter_media_folders
 from .lookups import match_episode, match_movie, show_episodes
-from .music import QUEUE_FIELDS as TRACK_FIELDS
+from .music import QUEUE_FIELDS as SONG_FIELDS
 from .music import album_group_key, compute_scan_change
 from .musicbrainz import configure_musicbrainz
 from .subtitles import queue_subtitles, subtitle_setup
@@ -199,17 +199,17 @@ def video_entry(path, kind, state):
 
 def scan_album(folder, files, state):
   """[(group key, entries)] for an album folder."""
-  if not scan_fields(TRACK_FIELDS, state.args):
+  if not scan_fields(SONG_FIELDS, state.args):
     return []
-  tracks = [f for f in files if is_audio(f)]
+  songs = [f for f in files if is_audio(f)]
   state.albums.append(folder)
   entries = [
       compute_entry(
           lambda p: compute_scan_change(state.root, p, state.args,
                                         state.cache), path,
-      ) for path in tracks
+      ) for path in songs
   ]
-  return [(album_group_key(tracks[0].relative_to(state.root)), entries)]
+  return [(album_group_key(songs[0].relative_to(state.root)), entries)]
 
 
 def wants_videos(args):

@@ -47,8 +47,8 @@ def test_only_arg_sets_subfolder():
 
 
 def test_rename_templates():
-  args = cli_args("rename", "r", "--tracks", "%num", "--season-folders")
-  assert (args.tracks, args.episodes, args.movies) == ("%num", None, None)
+  args = cli_args("rename", "r", "--songs", "%num", "--season-folders")
+  assert (args.songs, args.episodes, args.movies) == ("%num", None, None)
   assert args.season_folders == "Season %season"
   args = cli_args("rename", "r", "--season-folders", "S%season")
   assert args.season_folders == "S%season"

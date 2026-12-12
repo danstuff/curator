@@ -8,7 +8,7 @@ movies, mixed together and nested to any depth.
 `scan` walks root depth-first and scans each folder that directly holds
 media as one unit:
 
-- **Mostly audio**: an album. Its parent folder is the artist. Track
+- **Mostly audio**: an album. Its parent folder is the artist. Song
   titles, numbers, featured artists and genre come from MusicBrainz;
   album art from the Cover Art Archive.
 - **Mostly video**: a TV season (parent folder = show, looked up on
@@ -59,13 +59,13 @@ curator apply /library              # write the (edited) queue
 album art to `tmp/art/` and missing subtitles to `tmp/subtitles/`,
 mirroring root. In the queue, delete a field to skip that change or an
 entry to skip that file; delete a downloaded file to skip it too. Each
-entry's `type` (track, episode or movie) tells `check` which checks to
+entry's `type` (song, episode or movie) tells `check` which checks to
 run.
 
 - `--fields "title, genre"` scans only those fields and skips downloads.
 - `--only "TV/Futurama"` scans one folder inside root, queuing every
   file in it, even ones already correct.
-- A `.curatorignore` file in root (`.gitignore` syntax) excludes
+- A `.curignore` file in root (`.gitignore` syntax) excludes
   matches from every step.
 
 Other steps (run any with `-h`):
@@ -74,6 +74,6 @@ Other steps (run any with `-h`):
 - `convert <root> <from> <to>`: re-encode audio or remux video, keeping
   tags, e.g. `wma mp3` or `avi mkv`.
 - `rename <root>`: rename files from their tags, e.g.
-  `--tracks "%num - %title" --episodes "S%seasonE%episode - %title"
+  `--songs "%num - %title" --episodes "S%seasonE%episode - %title"
   --movies "%title (%year)"`. Add `--season-folders` to rename season
   folders too (`Season %season` by default).
