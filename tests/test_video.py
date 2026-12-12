@@ -361,7 +361,7 @@ def test_run_rename_season_folders(tmp_path, capsys):
                    {"show": "Show", "season": season})
   make_video(root / "Heat" / "m.mkv")
   args = cli_args("rename", root, "--episodes", "E%episode",
-                  "--season-folders", "--dry-run")
+                  "--seasons", "--dry-run")
   rename.run_rename(args)
   out, err = capsys.readouterr()
   assert "Would rename: S1 -> Season 01" in out
@@ -383,7 +383,7 @@ def test_run_rename_subfolder(tmp_path):
   movie = make_video(root / "Heat" / "m.mkv")
   rename.run_rename(cli_args(
       "rename", root, "--episodes", "E%episode", "--movies", "%title",
-      "--season-folders", "--only", root / "Show",
+      "--seasons", "--only", root / "Show",
   ))
   assert (root / "Show" / "Season 01" / "E02.mkv").exists()
   assert (root / "Other" / "S1" / "e.mkv").exists()

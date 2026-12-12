@@ -103,9 +103,8 @@ def rename_season_dir(season_dir, videos, template, dry_run=False):
 def run_rename(args):
   """Rename songs, episodes and movies (and optionally season
   folders) from their tags via their templates."""
-  if not (args.songs or args.episodes or args.movies
-          or args.season_folders):
-    note("give --songs, --episodes, --movies and/or --season-folders "
+  if not (args.songs or args.episodes or args.movies or args.seasons):
+    note("give --songs, --episodes, --movies and/or --seasons "
          "-- nothing to do.")
     return
   root = Path(args.root)
@@ -115,9 +114,9 @@ def run_rename(args):
       rename_file(path, args)
     except (OSError, RuntimeError) as exc:
       warn(f"Failed to rename {path}: {exc}")
-  if not args.season_folders:
+  if not args.seasons:
     return
   folders = list(iter_media_folders(root, subfolder, is_video))
   for season_dir, videos in folders:
-    rename_season_dir(season_dir, videos, args.season_folders,
+    rename_season_dir(season_dir, videos, args.seasons,
                       args.dry_run)

@@ -162,7 +162,7 @@ def add_rename_args(subparsers):
            "%%series, %%title, %%year, %%ext.",
   )
   rename_p.add_argument(
-      "--season-folders", nargs="?", const=DEFAULT_SEASON_FOLDER,
+      "--seasons", nargs="?", const=DEFAULT_SEASON_FOLDER,
       metavar="TEMPLATE",
       help="Also rename season folders from their episodes' tags. "
            "Template defaults to 'Season %%season'. Placeholders: "
