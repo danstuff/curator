@@ -46,8 +46,8 @@ curator apply /library              # write the queued metadata to /library
 ### Scan
 
 `curator scan <root> [queue]` walks the library and fetches metadata for
-songs, TV shows, and movies using MusicBrainz, TVmaze, and TMDB,
-respectively.
+songs, TV shows, and movies using [MusicBrainz][musicbrainz],
+[TVmaze][tvmaze], and [TMDB][tmdb], respectively.
 
 Changes are written to a YAML queue (default `tmp/changes.yml`,
 relative to the current directory), with the old value as a comment.
@@ -120,8 +120,8 @@ Use `--dry-run` to preview what would change without changing anything.
 
 ### .curignore Files
 
-A `.curignore` file in a library's root works like a `.gitignore`:
-every step ignores the files it matches.
+A `.curignore` file in a library's root works like a `.gitignore`
+([syntax][gitignore]): every step ignores the files it matches.
 
 ## Other Steps
 
@@ -136,3 +136,8 @@ every step ignores the files it matches.
     "S01E01 - Episode Title.mkv"
   - `rename . --movies "%title (%year)"` -> "Movie Title (2000).mkv"
   - `rename . --seasons "Season %season"` -> "Season 01"
+
+[musicbrainz]: https://musicbrainz.org/doc/MusicBrainz_API
+[tvmaze]: https://www.tvmaze.com/api
+[tmdb]: https://developer.themoviedb.org/docs
+[gitignore]: https://git-scm.com/docs/gitignore#_pattern_format
