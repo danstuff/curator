@@ -1,7 +1,8 @@
 # curator
 
 Checks and fixes metadata for a media library of music, TV episodes,
-and/or movies.
+and/or movies. It can also rip discs into the library, hand-edit tags,
+and normalize, convert or rename files.
 
 Folder names are trusted for artist/album, show/season, and movie
 series. Titles come from online lookups; filenames are used to find
@@ -31,15 +32,30 @@ pip install -r requirements.txt
 pip install pytest && pytest tests   # optional
 ```
 
+For `rip`, also install the disc tools and join the `cdrom` group (then
+log out and back in):
+
+```sh
+sudo apt install handbrake-cli libdvd-pkg cdparanoia flac \
+  libcdio-utils eject
+sudo dpkg-reconfigure libdvd-pkg
+sudo usermod -aG cdrom "$USER"
+```
+
 Environment variables:
 
 | Variable | Description | Default |
 |---|---|---|
-| `CURATOR_MUSICBRAINZ_CONTACT` | Your email or URL, required by MusicBrainz. Without it, scan skips MusicBrainz lookups and album art. | unset |
+| `CURATOR_MUSICBRAINZ_CONTACT` | Your email or URL, required by MusicBrainz. Without it, scan skips MusicBrainz lookups and album art, and `rip` names CDs from CD-Text. | unset |
 | `CURATOR_TMDB_API_KEY` | TMDB API key for movie lookups. Without it, movie titles come from filenames. | unset |
 | `CURATOR_OPENSUBTITLES_API_KEY` | OpenSubtitles API key, needed for `scan --subs`. | unset |
 | `CURATOR_OPENSUBTITLES_USERNAME` / `_PASSWORD` | Optional OpenSubtitles login, for a higher daily download quota. | unset |
 | `CURATOR_SEASON_THRESHOLD` | Folders with more than this many videos are tried as a TV season before a movie series. | `8` |
+| `CURATOR_RIP_PRESET` | HandBrake preset for ripped videos. | `Fast 720p30` |
+| `CURATOR_RIP_VIDEO_FORMAT` | Container for ripped videos. | `mkv` |
+| `CURATOR_RIP_AUDIO_FORMAT` | `flac` or `wav` for ripped CDs. | `flac` |
+| `CURATOR_RIP_EJECT` | Eject each disc when its rip finishes. | `true` |
+| `CURATOR_RIP_POST_CMD` | Command run after each rip, as `CMD DIR video\|audio\|data`. | unset |
 
 ## Basic Workflow
 
@@ -140,12 +156,13 @@ A `.curignore` file in a library's root works like a `.gitignore`
   in a folder, in `$EDITOR` (in the same layout as the queue). Save and
   quit to write the fields you changed. Use `--dry-run` to preview.
 - `rip <root>`: listen for discs and rip each one into root as it's
-  inserted, until you press `q`. DVDs/Blu-rays are encoded with
-  HandBrakeCLI (every episode, or the main feature), audio CDs ripped
-  with cdparanoia and named via MusicBrainz or CD-Text, and other discs
-  imaged to `.iso`. Interrupted rips resume when the disc is reinserted.
-  Logs go to `tmp/`; `rip -h` lists its settings and the tools it needs.
-- `normalize <root>`: even out the loudness of all audio files.
+  inserted, until you press `q` or Ctrl+C. DVDs/Blu-rays are encoded
+  with HandBrakeCLI (every episode, or the main feature), audio CDs
+  ripped with cdparanoia into `Artist/Album/`, and other discs imaged to
+  `.iso`. Unfinished rips wait in `<root>/.inprogress` and resume when
+  the disc is reinserted. Logs go to `tmp/rip.log` and `tmp/rip/`.
+- `normalize <root>`: even out the loudness of all audio files, to
+  -16 LUFS by default (`--lufs` to change).
 - `convert <root> <from> <to>`: re-encode audio or remux video from
   `<from>` format to `<to>`, keeping tags. Examples:
   - `convert . wma mp3`
@@ -156,6 +173,12 @@ A `.curignore` file in a library's root works like a `.gitignore`
     "S01E01 - Episode Title.mkv"
   - `rename . --movies "%title (%year)"` -> "Movie Title (2000).mkv"
   - `rename . --seasons "Season %season"` -> "Season 01"
+
+  The extension is kept unless the template uses `%ext`; `rename -h`
+  lists every placeholder.
+
+`normalize`, `convert` and `rename` accept `--only PATH` to work on one
+folder inside root, and `--dry-run` to preview.
 
 [musicbrainz]: https://musicbrainz.org/doc/MusicBrainz_API
 [tvmaze]: https://www.tvmaze.com/api
