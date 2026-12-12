@@ -1,1 +1,1 @@
-"""Code shared by music_metafix and tv_metafix."""
+"""Code shared by every curator step."""

@@ -361,15 +361,17 @@ def check_title_matches_field(lines, stats, file, fields, other_key):
 # Driver
 # ---------------------------------------------------------------------------
 
-def parent_dir(file):
+def parent_dir(file, _fields=None):
   return Path(file).parent
 
 
 def group_entries(entries, group_key=parent_dir):
-  """{group_key(file): [(file, fields), ...]} for a loaded queue."""
+  """{group_key(file, fields): [(file, fields), ...]} for a loaded
+  queue."""
   groups = {}
   for file, fields in entries.items():
-    groups.setdefault(group_key(file), []).append((file, fields))
+    key = group_key(file, fields)
+    groups.setdefault(key, []).append((file, fields))
   return groups
 
 
@@ -407,7 +409,8 @@ def print_check_summary(queue_file, stats):
 
 def run_check(queue_file, check_group, check_entry, group_key=parent_dir):
   """Check `queue_file`, re-running after each manual edit.
-  `group_key(file)` names the group each entry is checked with."""
+  `group_key(file, fields)` names the group each entry is checked
+  with."""
   while True:
     with open(queue_file, encoding="utf-8") as f:
       raw_text = f.read()

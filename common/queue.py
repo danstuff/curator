@@ -9,13 +9,16 @@ from pathlib import Path
 
 import yaml
 
-from .files import is_ignored, load_mmfignore
+from .files import IGNORE_FILENAME, is_ignored, load_ignore_spec
 from .ui import outcome, report, warn, warn_missing_file
 
 ROOT_HEADER_RE = re.compile(r"^#\s*root:\s*(.+?)\s*$")
 
+# Queue field naming what each entry's file is.
+TYPE_KEY = "type"
+
 QUEUE_HEADER = """\
-# {kind} metadata changes queue.
+# Media metadata changes queue.
 #
 # Review and edit the fields below as needed, then apply with:
 #   {script} apply {root} {queue}
@@ -23,6 +26,7 @@ QUEUE_HEADER = """\
 # Delete a field to skip just that change, or remove a whole file's entry
 # to skip that file entirely. File paths (relative to root) are the keys.
 # A "# was: ..." comment shows the field's previous value, where it had one.
+# The "type" line (track, episode or movie) is read by check and apply.
 
 """
 
@@ -75,10 +79,10 @@ def build_queue_fields(current, updates, keys, coerce=None):
   return fields, previous
 
 
-def write_queue_header(queue_f, args, kind):
+def write_queue_header(queue_f, args):
   queue_f.write(f"# root: {Path(args.root).resolve()}\n")
   queue_f.write(QUEUE_HEADER.format(
-      kind=kind, script=sys.argv[0], root=args.root, queue=args.queue,
+      script=sys.argv[0], root=args.root, queue=args.queue,
   ))
   queue_f.flush()
 
@@ -106,21 +110,14 @@ def write_queue_entry(queue_f, file, fields, previous):
   os.fsync(queue_f.fileno())
 
 
-def compute_entry(compute, path):
-  """`compute(path)`, or None (after a warning) if it raised."""
-  try:
-    return compute(path)
-  except Exception as exc:
-    warn(f"Unexpected error on {path}: {exc}")
-    return None
-
-
 def flush_group(queue_f, entries, counts, write_all=False):
   """Queue every entry of a group if any changed (or `write_all`),
   else report each OK. `entries` is a list of (file, fields, previous,
-  changed)."""
-  write_all = write_all or any(changed for *_rest, changed in entries)
-  for file, fields, previous, changed in entries:
+  changed), or None for a file that couldn't be scanned."""
+  scanned = [entry for entry in entries if entry is not None]
+  counts["error"] += len(entries) - len(scanned)
+  write_all = write_all or any(changed for *_rest, changed in scanned)
+  for file, fields, previous, changed in scanned:
     counts["queued" if changed else "ok"] += 1
     if write_all:
       counts["written"] += 1
@@ -129,32 +126,17 @@ def flush_group(queue_f, entries, counts, write_all=False):
       print(f"{file}: OK")
 
 
-def scan_to_queue(args, paths, compute, kind, group_key=None,
-                  write_all=False):
-  """Write `compute(path)` for each of `paths` to args.queue.
-  `compute` returns (file, fields, previous, changed). Paths with the
-  same `group_key(path)` (default: each path alone) form a group,
-  queued whole if any entry in it changed. Groups must be
-  contiguous in `paths`. `write_all` queues every entry, changed or
-  not."""
-  group_key = group_key or (lambda path: path)
+def scan_to_queue(args, groups, write_all=False):
+  """Write `groups` to args.queue. Each group is a list of entries
+  (see flush_group), queued whole if any entry in it changed.
+  `write_all` queues every entry, changed or not."""
   counts = Counter()
   queue_path = Path(args.queue)
   queue_path.parent.mkdir(parents=True, exist_ok=True)
   with open(queue_path, "w", encoding="utf-8") as queue_f:
-    write_queue_header(queue_f, args, kind)
-    group, entries = object(), []
-    for path in paths:
-      key = group_key(path)
-      if key != group:
-        flush_group(queue_f, entries, counts, write_all)
-        group, entries = key, []
-      entry = compute_entry(compute, path)
-      if entry is None:
-        counts["error"] += 1
-      else:
-        entries.append(entry)
-    flush_group(queue_f, entries, counts, write_all)
+    write_queue_header(queue_f, args)
+    for entries in groups:
+      flush_group(queue_f, entries, counts, write_all)
   return counts
 
 
@@ -166,7 +148,6 @@ def print_scan_summary(counts, args):
     print(
         "Review it, then optionally:\n"
         f"  {script} check {args.queue}\n"
-        f"  {script} fingerprint {args.root} {args.queue}\n"
         "then apply with:\n"
         f"  {script} apply {args.root} {args.queue}"
     )
@@ -201,7 +182,9 @@ def verify_queue_root(queue_file, root):
 def preview_fields(path, fields):
   """Print the non-null `fields` a dry-run apply would write."""
   report("apply", path, dry_run=True)
-  set_fields = {k: v for k, v in fields.items() if v is not None}
+  set_fields = {
+      k: v for k, v in fields.items() if v is not None and k != TYPE_KEY
+  }
   print("\n".join(field_lines(set_fields)))
 
 
@@ -210,7 +193,7 @@ def apply_one_file(root, spec, file, fields, write_fields, dry_run):
   Returns "applied", "ignored" or "error"."""
   path = root / file
   if is_ignored(spec, root, path):
-    warn(f"Ignored by .mmfignore, skipping: {path}")
+    warn(f"Ignored by {IGNORE_FILENAME}, skipping: {path}")
     return "ignored"
   if not path.exists():
     warn_missing_file(path)
@@ -230,7 +213,7 @@ def apply_one_file(root, spec, file, fields, write_fields, dry_run):
 def apply_queue(root, queue_file, write_fields, dry_run=False):
   """Apply every entry of `queue_file` via `write_fields`."""
   root = Path(root)
-  spec = load_mmfignore(root)
+  spec = load_ignore_spec(root)
   counts = Counter()
   for file, fields in load_queue(queue_file).items():
     counts[apply_one_file(

@@ -1,4 +1,4 @@
-"""Walking a library root, .mmfignore rules, and renaming."""
+"""Walking a library root, ignore rules, and renaming."""
 
 import sys
 from pathlib import Path
@@ -10,12 +10,12 @@ try:
 except ImportError:
   pathspec = None
 
-MMFIGNORE_FILENAME = ".mmfignore"
+IGNORE_FILENAME = ".curatorignore"
 
 
-def load_mmfignore(root):
-  """`root`'s .mmfignore as a pathspec, or None."""
-  ignore_path = Path(root) / MMFIGNORE_FILENAME
+def load_ignore_spec(root):
+  """`root`'s IGNORE_FILENAME rules as a pathspec, or None."""
+  ignore_path = Path(root) / IGNORE_FILENAME
   if not ignore_path.exists():
     return None
   if pathspec is None:
@@ -95,7 +95,7 @@ def iter_queued_files(queue_dir, root):
   queue_dir, root = Path(queue_dir), Path(root)
   if not queue_dir.is_dir():
     return
-  spec = load_mmfignore(root)
+  spec = load_ignore_spec(root)
   for file in sorted(p for p in queue_dir.rglob("*") if p.is_file()):
     dest_dir = root / file.parent.relative_to(queue_dir)
     if not dest_dir.is_dir():

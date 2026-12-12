@@ -45,7 +45,7 @@ def ffprobe_json(path):
 
 def temp_output_path(path, suffix=None):
   """Hidden sibling of `path` for ffmpeg to write to."""
-  return path.with_name(f".{path.stem}.mmf-tmp{suffix or path.suffix}")
+  return path.with_name(f".{path.stem}.curator-tmp{suffix or path.suffix}")
 
 
 def replace_with(path, tmp_out, new_suffix=None):
