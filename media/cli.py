@@ -18,8 +18,9 @@ from .musicbrainz import CONTACT_ENV
 from .rename import DEFAULT_SEASON_FOLDER, run_rename
 from .rip import run_rip
 from .ripper import (
-    AUDIO_FORMAT_ENV, AUDIO_FORMATS, DEFAULT_PRESET, DEFAULT_VIDEO_FORMAT,
-    EJECT_ENV, INPROGRESS_DIR, POST_CMD_ENV, PRESET_ENV, RIP_LOG,
+    AUDIO_FORMAT_ENV, AUDIO_FORMATS, DEFAULT_MIN_VIDEO_MINUTES,
+    DEFAULT_PRESET, DEFAULT_VIDEO_FORMAT, EJECT_ENV, INPROGRESS_DIR,
+    MIN_VIDEO_LENGTH_ENV, POST_CMD_ENV, PRESET_ENV, RIP_LOG,
     VIDEO_FORMAT_ENV,
 )
 from .scan import run_scan
@@ -50,8 +51,8 @@ environment variables:
 
 
 RIP_EPILOG = f"""\
-Video DVDs/Blu-rays are encoded with HandBrakeCLI (every title if the
-disc looks like TV episodes, else the main feature), audio CDs ripped
+Video DVDs/Blu-rays are encoded with HandBrakeCLI (every title at least
+${MIN_VIDEO_LENGTH_ENV} long, minus any "Play All"), audio CDs ripped
 with cdparanoia and named from MusicBrainz or CD-Text, and other discs
 imaged to .iso. Unfinished rips wait in <root>/{INPROGRESS_DIR} and
 resume when their disc is reinserted. Log: {RIP_LOG}
@@ -62,6 +63,8 @@ environment variables:
   {AUDIO_FORMAT_ENV}  {" or ".join(AUDIO_FORMATS)} (default: {AUDIO_FORMATS[0]})
   {EJECT_ENV}         eject finished discs (default: true)
   {POST_CMD_ENV}      run as CMD DIR video|audio|data after each rip
+  {MIN_VIDEO_LENGTH_ENV}  minutes a video title needs to be ripped
+                            (default: {DEFAULT_MIN_VIDEO_MINUTES})
   {CONTACT_ENV}  names CDs via MusicBrainz
 """
 

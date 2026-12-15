@@ -28,10 +28,10 @@ except ImportError:
 from common.cli import DEFAULT_TMP_DIR
 
 from .disc import (
-    AUDIO_DISC, DATA_DISC, TV_MIN_LENGTH_SECS, VIDEO_DISC, AudioMeta,
+    AUDIO_DISC, DATA_DISC, VIDEO_DISC, AudioMeta,
     disc_type, has_media, is_audio_disc, musicbrainz_disc_id, parse_cd_toc,
     parse_cd_tracks, parse_cdtext, parse_hb_titles, parse_props,
-    release_names, safe_name, tv_titles,
+    release_names, safe_name, titles_to_rip,
 )
 from .music import DISC_FOLDER, disc_number
 
@@ -40,9 +40,12 @@ VIDEO_FORMAT_ENV = "CURATOR_RIP_VIDEO_FORMAT"
 AUDIO_FORMAT_ENV = "CURATOR_RIP_AUDIO_FORMAT"
 EJECT_ENV = "CURATOR_RIP_EJECT"
 POST_CMD_ENV = "CURATOR_RIP_POST_CMD"
+MIN_VIDEO_LENGTH_ENV = "CURATOR_MIN_VIDEO_LENGTH"
 DEFAULT_PRESET = "Fast 720p30"
 DEFAULT_VIDEO_FORMAT = "mkv"
 AUDIO_FORMATS = ("flac", "wav")
+DEFAULT_MIN_VIDEO_MINUTES = 8
+SECS_PER_MINUTE = 60
 BOOLEANS = {"true": True, "yes": True, "1": True,
             "false": False, "no": False, "0": False}
 
@@ -84,6 +87,7 @@ class RipSettings:
   eject: bool = True
   post_cmd: str = ""
   musicbrainz_contact: str = None
+  min_video_secs: int = DEFAULT_MIN_VIDEO_MINUTES * SECS_PER_MINUTE
 
 
 def env_choice(name, choices, default):
@@ -93,6 +97,17 @@ def env_choice(name, choices, default):
     sys.exit(f"Error: ${name} must be one of {', '.join(choices)}, "
              f"not {value!r}.")
   return value
+
+
+def env_minutes(name, default):
+  """$name, a whole number of minutes, in seconds; exits otherwise."""
+  text = os.environ.get(name, "").strip()
+  if not text:
+    return default * SECS_PER_MINUTE
+  if not text.isdigit():
+    sys.exit(f"Error: ${name} must be a whole number of minutes, "
+             f"not {text!r}.")
+  return int(text) * SECS_PER_MINUTE
 
 
 def settings_from_env(contact_env):
@@ -107,6 +122,8 @@ def settings_from_env(contact_env):
       eject=BOOLEANS[env_choice(EJECT_ENV, tuple(BOOLEANS), "true")],
       post_cmd=env(POST_CMD_ENV, "").strip(),
       musicbrainz_contact=env(contact_env),
+      min_video_secs=env_minutes(MIN_VIDEO_LENGTH_ENV,
+                                 DEFAULT_MIN_VIDEO_MINUTES),
   )
 
 
@@ -385,28 +402,26 @@ def hb_encode(ctx, dev, out, args):
   return True
 
 
-def rip_titles(ctx, dev, work, stem, titles):
-  """Encode each of `titles` long enough to be an episode."""
-  wanted = [t for t, length in titles if length >= TV_MIN_LENGTH_SECS]
-  if not wanted:
-    ctx.log(f"{dev}: no titles over {TV_MIN_LENGTH_SECS}s")
-    return False
-  ok = True
-  for title in wanted:
-    out = work / f"{stem}_t{title:02d}.{ctx.settings.video_format}"
-    ok = hb_encode(ctx, dev, out, ["-t", title]) and ok
-  return ok
+def title_file(ctx, work, stem, title, only):
+  """`stem`.ext for a disc's `only` title, else `stem`_tNN.ext."""
+  name = stem if only else f"{stem}_t{title:02d}"
+  return work / f"{name}.{ctx.settings.video_format}"
 
 
 def rip_video(ctx, dev, work, stem, titles):
-  """Every episode of a TV disc, else the main feature, as files
-  named `stem`."""
-  episodes = tv_titles(titles)
-  if episodes:
-    ctx.log(f"{dev}: looks like TV episodes, ripping every title")
-    return rip_titles(ctx, dev, work, stem, episodes)
-  out = work / f"{stem}.{ctx.settings.video_format}"
-  return hb_encode(ctx, dev, out, ["--main-feature"])
+  """Every title at least min_video_secs long, minus any Play All, as
+  files named `stem`."""
+  min_secs = ctx.settings.min_video_secs
+  wanted = [t for t, _length in titles_to_rip(titles, min_secs)]
+  if not wanted:
+    ctx.log(f"{dev}: no titles of {min_secs // SECS_PER_MINUTE}+ min")
+    return False
+  ctx.log(f"{dev}: ripping {len(wanted)} title(s)")
+  ok = True
+  for title in wanted:
+    out = title_file(ctx, work, stem, title, len(wanted) == 1)
+    ok = hb_encode(ctx, dev, out, ["-t", title]) and ok
+  return ok
 
 
 # ---------------------------------------------------------------------------

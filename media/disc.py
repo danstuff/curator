@@ -12,11 +12,9 @@ AUDIO_DISC = "audio"
 VIDEO_DISC = "video"
 DATA_DISC = "data"
 
-# A title this long or longer means a movie, unless it's a "Play All".
-TV_THRESHOLD_SECS = 3000
-# Shorter titles are menus or logos.
-TV_MIN_LENGTH_SECS = 60
-# Episodes are within this fraction of each other's length...
+# Shorter titles are menus or logos, never part of a "Play All".
+PLAY_ALL_MIN_PART_SECS = 60
+# A Play All's parts are within this fraction of each other's length...
 SIMILAR_LENGTH = 0.2
 # ...and a Play All is within this fraction of their total.
 PLAY_ALL_TOLERANCE = 0.05
@@ -217,20 +215,16 @@ def parse_hb_titles(text):
   return titles
 
 
-def is_episode_length(length):
-  return TV_MIN_LENGTH_SECS <= length < TV_THRESHOLD_SECS
-
-
 def play_all_title(titles):
   """The longest title if it's a "Play All" of 2+ similar-length
   others, else None."""
   top, top_length = max(titles, key=lambda t: t[1])
   for title, length in titles:
-    if title == top or not is_episode_length(length):
+    if title == top or length < PLAY_ALL_MIN_PART_SECS:
       continue
     similar = [
         other for t, other in titles
-        if t != top and other >= TV_MIN_LENGTH_SECS
+        if t != top and other >= PLAY_ALL_MIN_PART_SECS
         and abs(other - length) <= length * SIMILAR_LENGTH
     ]
     if len(similar) >= MIN_PLAY_ALL_PARTS and \
@@ -239,14 +233,13 @@ def play_all_title(titles):
   return None
 
 
-def tv_titles(titles):
-  """The [(title, seconds)] to rip if the disc holds TV episodes (no
-  movie-length title, or the longest is a Play All, which is left
-  out), else []."""
+def titles_to_rip(titles, min_secs):
+  """The [(title, seconds)] at least `min_secs` long, minus any Play
+  All."""
   if not titles:
     return []
   play_all = play_all_title(titles)
-  longest = max(length for _title, length in titles)
-  if longest >= TV_THRESHOLD_SECS and play_all is None:
-    return []
-  return [(t, length) for t, length in titles if t != play_all]
+  return [
+      (t, length) for t, length in titles
+      if length >= min_secs and t != play_all
+  ]

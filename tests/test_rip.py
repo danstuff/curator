@@ -84,14 +84,16 @@ def test_safe_name(name, expected):
 
 
 @pytest.mark.parametrize("titles, expected", [
-    ([(1, 6000), (2, 120)], []),
-    ([(1, 1300), (2, 1350), (3, 30)], [(1, 1300), (2, 1350), (3, 30)]),
+    ([(1, 6000), (2, 120)], [(1, 6000)]),
+    ([(1, 1300), (2, 1350), (3, 30)], [(1, 1300), (2, 1350)]),
     ([(1, 1300), (2, 1350), (3, 2650)], [(1, 1300), (2, 1350)]),
-    ([(1, 1300), (2, 1350), (3, 7000)], []),
+    ([(1, 1300), (2, 1350), (3, 7000)], [(1, 1300), (2, 1350), (3, 7000)]),
+    ([(1, 4000), (2, 4100), (3, 8100)], [(1, 4000), (2, 4100)]),
+    ([(1, 480), (2, 479)], [(1, 480)]),
     ([], []),
 ])
-def test_tv_titles(titles, expected):
-  assert disc.tv_titles(titles) == expected
+def test_titles_to_rip(titles, expected):
+  assert disc.titles_to_rip(titles, 480) == expected
 
 
 def test_release_names_picks_the_disc_medium():
@@ -129,6 +131,15 @@ def test_settings_from_env(monkeypatch):
   assert (settings.eject, settings.video_format) == (False, "mp4")
   monkeypatch.setenv("CURATOR_RIP_AUDIO_FORMAT", "mp3")
   with pytest.raises(SystemExit, match="flac, wav"):
+    ripper.settings_from_env("CONTACT")
+
+
+def test_min_video_length_env(monkeypatch):
+  assert ripper.settings_from_env("CONTACT").min_video_secs == 480
+  monkeypatch.setenv("CURATOR_MIN_VIDEO_LENGTH", " 20 ")
+  assert ripper.settings_from_env("CONTACT").min_video_secs == 1200
+  monkeypatch.setenv("CURATOR_MIN_VIDEO_LENGTH", "-1")
+  with pytest.raises(SystemExit, match="whole number of minutes"):
     ripper.settings_from_env("CONTACT")
 
 
@@ -287,12 +298,19 @@ def test_rip_tv_dvd_rips_each_episode(make_ctx):
   assert [arg_after(c, "-Z") for c in encodes] == ["Fast 720p30"] * 2
 
 
-def test_rip_movie_dvd_rips_main_feature(make_ctx):
-  drive = FakeDrive(PROPS_DVD, scan=hb_scan(6000, 120))
+def test_rip_movie_dvd_rips_its_only_long_title(make_ctx):
+  drive = FakeDrive(PROPS_DVD, scan=hb_scan(120, 6000))
   ctx = make_ctx(drive)
   assert ripper.rip_disc(ctx, "/dev/sr0")
   assert files_under(ctx.root) == ["MY_DISC/MY_DISC.mkv"]
-  assert "--main-feature" in drive.commands("HandBrakeCLI")[-1]
+  assert arg_after(drive.commands("HandBrakeCLI")[-1], "-t") == "2"
+
+
+def test_rip_skips_disc_without_long_titles(make_ctx):
+  drive = FakeDrive(PROPS_DVD, scan=hb_scan(120, 300))
+  ctx = make_ctx(drive, min_video_secs=600)
+  assert not ripper.rip_disc(ctx, "/dev/sr0")
+  assert "no titles of 10+ min" in (ctx.root.parent / "rip.log").read_text()
 
 
 def test_rip_data_disc_and_post_command(make_ctx):

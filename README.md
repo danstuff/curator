@@ -54,6 +54,7 @@ Environment variables:
 | `CURATOR_RIP_VIDEO_FORMAT` | Container for ripped videos. | `mkv` |
 | `CURATOR_RIP_AUDIO_FORMAT` | `flac` or `wav` for ripped CDs. | `flac` |
 | `CURATOR_RIP_EJECT` | Eject each disc when its rip finishes. | `true` |
+| `CURATOR_MIN_VIDEO_LENGTH` | Minutes a DVD/Blu-ray title must run to be ripped. | `8` |
 | `CURATOR_RIP_POST_CMD` | Command run after each rip, as `CMD DIR video\|audio\|data`. | unset |
 
 ## Basic Workflow
@@ -159,7 +160,8 @@ A `.curignore` file in a library's root works like a `.gitignore`
   quit to write the fields you changed. Use `--dry-run` to preview.
 - `rip <root>`: listen for discs and rip each one into root as it's
   inserted, until you press `q` or Ctrl+C. DVDs/Blu-rays are encoded
-  with HandBrakeCLI (every episode, or the main feature), audio CDs
+  with HandBrakeCLI (every title at least `CURATOR_MIN_VIDEO_LENGTH`
+  long, minus any "Play All" of the others), audio CDs
   ripped with cdparanoia into `Artist/Album/`, and other discs imaged to
   `.iso`. Discs that get the same name share its folder as `Disc 1`,
   `Disc 2`, etc. Unfinished rips wait in `<root>/.inprogress` and resume
