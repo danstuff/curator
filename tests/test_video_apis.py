@@ -172,6 +172,34 @@ def test_tmdb_movie(fake_api):
                              "year": 1995}
 
 
+def test_tmdb_prefers_older_of_tied_titles(fake_api):
+  fake_api(movie=lambda params, body: {"results": [
+      {"title": "RoboCop", "release_date": ""},
+      {"title": "RoboCop", "release_date": "2014-02-07"},
+      {"title": "RoboCop", "release_date": "1987-07-17"},
+      {"title": "RoboCop 2", "release_date": "1990-06-22"},
+  ]})
+  assert lookups.tmdb_movie("RoboCop", None, "key") == {
+      "title": "RoboCop", "year": 1987,
+  }
+
+
+def test_tmdb_prefers_closer_title_over_older(fake_api):
+  fake_api(movie=lambda params, body: {"results": [
+      {"title": "RoboCop", "release_date": "1987-07-17"},
+      {"title": "RoboCop 2", "release_date": "1990-06-22"},
+  ]})
+  assert lookups.tmdb_movie("RoboCop 2", None, "key")["year"] == 1990
+
+
+def test_tmdb_dated_result_beats_undated_tie(fake_api):
+  fake_api(movie=lambda params, body: {"results": [
+      {"title": "Heat"},
+      {"title": "Heat", "release_date": "1995-12-15"},
+  ]})
+  assert lookups.tmdb_movie("Heat", None, "key")["year"] == 1995
+
+
 def test_tmdb_no_results(fake_api):
   api = fake_api(movie=lambda params, body: {"results": []})
   assert lookups.tmdb_movie("zzz", None, "key") is None

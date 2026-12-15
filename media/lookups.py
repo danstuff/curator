@@ -87,18 +87,31 @@ def tmdb_search(query, year, api_key):
   return fetch_json(TMDB_SEARCH_URL, params).get("results") or []
 
 
+def tmdb_score(result, targets):
+  """How close `result`'s title or original title is to any of
+  `targets`."""
+  return max(
+      fuzzy_ratio(result.get(key), target)
+      for key in ("title", "original_title") for target in targets
+  )
+
+
+def release_order(result):
+  """Sort key putting older results first and undated ones last."""
+  date = result.get("release_date") or ""
+  return not date, date
+
+
 def best_tmdb_result(results, targets):
-  """The result whose title or original title is closest to any of
-  `targets`, or None if nothing reaches FUZZY_MATCH_THRESHOLD."""
-  best, best_score = None, 0.0
-  for result in results:
-    score = max(
-        fuzzy_ratio(result.get(key), target)
-        for key in ("title", "original_title") for target in targets
-    )
-    if score > best_score:
-      best, best_score = result, score
-  return best if best_score >= FUZZY_MATCH_THRESHOLD else None
+  """The result closest to any of `targets`, the oldest if several tie
+  (an original over its remake), or None if nothing reaches
+  FUZZY_MATCH_THRESHOLD."""
+  scored = [(tmdb_score(r, targets), r) for r in results]
+  best_score = max((score for score, _ in scored), default=0.0)
+  if best_score < FUZZY_MATCH_THRESHOLD:
+    return None
+  tied = [r for score, r in scored if score == best_score]
+  return min(tied, key=release_order)
 
 
 def tmdb_movie(title, year, api_key, series=None):
