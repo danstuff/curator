@@ -23,7 +23,9 @@ from .ripper import (
     MIN_VIDEO_LENGTH_ENV, POST_CMD_ENV, PRESET_ENV, RIP_LOG,
     VIDEO_FORMAT_ENV,
 )
-from .scan import run_scan
+from .scan import (
+    DEFAULT_MIN_MOVIE_MINUTES, MIN_MOVIE_LENGTH_ENV, run_scan,
+)
 from .subtitles import (
     API_KEY_ENV, DEFAULT_SUB_LANG, PASSWORD_ENV, SUBTITLES_DIR,
     USERNAME_ENV, subtitle_language,
@@ -47,6 +49,9 @@ environment variables:
   {API_KEY_ENV}  OpenSubtitles API key, for --subs
   {USERNAME_ENV} / _PASSWORD  optional OpenSubtitles
                                login, for a higher download quota
+  {MIN_MOVIE_LENGTH_ENV}     folders whose median video runs this many
+                               minutes are tried as movies before TV
+                               (default: {DEFAULT_MIN_MOVIE_MINUTES})
 """
 
 

@@ -4,8 +4,9 @@ media folder holds, and queue its changes.
 Each folder directly holding media is scanned as a unit. Mostly audio:
 an album, its parent folder the artist. Mostly video: a season of a
 show (its parent folder the show) or a series of movies. Folders whose
-median video runs under MOVIE_MIN_RUNTIME_SECS are tried as a season on
-TVmaze first, then as movies on TMDB; longer ones the other way round.
+median video runs under $CURATOR_MIN_MOVIE_LENGTH minutes are tried as a
+season on TVmaze first, then as movies on TMDB; longer ones the other
+way round.
 A lookup fails if it matches fewer than MIN_MATCHED_FRACTION of the
 folder's videos."""
 
@@ -15,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from common.cli import SECS_PER_MINUTE, env_minutes
 from common.ffmpeg import ffmpeg_available
 from common.files import resolve_subfolder
 from common.queue import (
@@ -39,8 +41,10 @@ from .video import (
     runtime_secs,
 )
 
-# Folders whose median video is this long are tried as movies first.
-MOVIE_MIN_RUNTIME_SECS = 60 * 60
+# Folders whose median video runs this many minutes are tried as
+# movies first.
+MIN_MOVIE_LENGTH_ENV = "CURATOR_MIN_MOVIE_LENGTH"
+DEFAULT_MIN_MOVIE_MINUTES = 60
 # A lookup must match at least this share of a folder's videos.
 MIN_MATCHED_FRACTION = 0.5
 # Video fields scan takes from folder names alone, without a lookup.
@@ -53,6 +57,7 @@ class ScanState:
   root: Path
   args: Any
   read_videos: bool
+  min_movie_secs: int = DEFAULT_MIN_MOVIE_MINUTES * SECS_PER_MINUTE
   cache: dict = field(default_factory=dict)
   # Album folders and (video, kind) pairs scanned, for art/subtitles.
   albums: list = field(default_factory=list)
@@ -94,12 +99,12 @@ def movies_fit(videos, state):
   return mostly_matched(matched, len(videos))
 
 
-def lookup_order(runtimes):
+def lookup_order(runtimes, min_movie_secs):
   """(first, second) kinds to try for videos of `runtimes` seconds
   (None if unknown): movies first if the median known one is at least
-  MOVIE_MIN_RUNTIME_SECS, or none is known."""
+  `min_movie_secs`, or none is known."""
   known = [secs for secs in runtimes if secs is not None]
-  if known and statistics.median(known) < MOVIE_MIN_RUNTIME_SECS:
+  if known and statistics.median(known) < min_movie_secs:
     return EPISODE, MOVIE
   return MOVIE, EPISODE
 
@@ -113,7 +118,8 @@ def video_kind(folder, videos, state):
   """EPISODE or MOVIE: the first kind in lookup_order whose lookup
   fits most of `videos`, else (warned) the first one tried. Without
   lookups, just the first one."""
-  order = lookup_order([runtime_secs(v) for v in videos])
+  order = lookup_order([runtime_secs(v) for v in videos],
+                       state.min_movie_secs)
   if not needs_lookups(state.args):
     return order[0]
   fits = {
@@ -357,6 +363,8 @@ def run_scan(args):
   """Queue changes for every media file under root, then download
   album art and subtitles. A group with any change is queued whole.
   With --only, only its files are scanned, and all are queued."""
+  min_movie_secs = env_minutes(MIN_MOVIE_LENGTH_ENV,
+                               DEFAULT_MIN_MOVIE_MINUTES)
   read_videos = note_missing_services(args)
   if args.fields:
     note(f"only scanning {', '.join(args.fields)}; not downloading art "
@@ -365,7 +373,8 @@ def run_scan(args):
   subtitles = None
   if read_videos and args.subs and not args.fields:
     subtitles = subtitle_setup(args)
-  state = ScanState(Path(args.root).absolute(), args, read_videos)
+  state = ScanState(Path(args.root).absolute(), args, read_videos,
+                    min_movie_secs)
   progress = resume_progress(args)
   if progress:
     state.progress = progress

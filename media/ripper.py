@@ -25,7 +25,7 @@ try:
 except ImportError:
   FLAC = None
 
-from common.cli import DEFAULT_TMP_DIR
+from common.cli import DEFAULT_TMP_DIR, SECS_PER_MINUTE, env_minutes
 
 from .disc import (
     AUDIO_DISC, DATA_DISC, VIDEO_DISC, AudioMeta,
@@ -45,7 +45,6 @@ DEFAULT_PRESET = "Fast 720p30"
 DEFAULT_VIDEO_FORMAT = "mkv"
 AUDIO_FORMATS = ("flac", "wav")
 DEFAULT_MIN_VIDEO_MINUTES = 8
-SECS_PER_MINUTE = 60
 BOOLEANS = {"true": True, "yes": True, "1": True,
             "false": False, "no": False, "0": False}
 
@@ -97,17 +96,6 @@ def env_choice(name, choices, default):
     sys.exit(f"Error: ${name} must be one of {', '.join(choices)}, "
              f"not {value!r}.")
   return value
-
-
-def env_minutes(name, default):
-  """$name, a whole number of minutes, in seconds; exits otherwise."""
-  text = os.environ.get(name, "").strip()
-  if not text:
-    return default * SECS_PER_MINUTE
-  if not text.isdigit():
-    sys.exit(f"Error: ${name} must be a whole number of minutes, "
-             f"not {text!r}.")
-  return int(text) * SECS_PER_MINUTE
 
 
 def settings_from_env(contact_env):

@@ -1,6 +1,8 @@
-"""argparse helpers shared by every step."""
+"""argparse and environment helpers shared by every step."""
 
 import argparse
+import os
+import sys
 from pathlib import Path
 
 # Working files live here, relative to the current directory -- NOT
@@ -8,6 +10,19 @@ from pathlib import Path
 DEFAULT_TMP_DIR = "tmp"
 DEFAULT_QUEUE_FILE = str(Path(DEFAULT_TMP_DIR) / "changes.yml")
 SCANNED_ROOT_HELP = "Root folder the queue was scanned from."
+SECS_PER_MINUTE = 60
+
+
+def env_minutes(name, default):
+  """$name, a whole number of minutes (else `default`), in seconds.
+  Exits if it isn't one."""
+  text = os.environ.get(name, "").strip()
+  if not text:
+    return default * SECS_PER_MINUTE
+  if not text.isdigit():
+    sys.exit(f"Error: ${name} must be a whole number of minutes, "
+             f"not {text!r}.")
+  return int(text) * SECS_PER_MINUTE
 
 
 def add_root_arg(subparser, help_text):

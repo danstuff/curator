@@ -63,7 +63,7 @@ def feature_length(monkeypatch):
     real = scan.runtime_secs
     long = {Path(p) for p in paths}
     monkeypatch.setattr(scan, "runtime_secs", lambda path: (
-        scan.MOVIE_MIN_RUNTIME_SECS if path in long else real(path)))
+        scan.ScanState.min_movie_secs if path in long else real(path)))
   return set_long
 
 

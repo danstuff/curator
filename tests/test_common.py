@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from common import check as chk
+from common.cli import env_minutes
 from common.files import (
     is_ignored, load_ignore_spec, on_path, resolve_subfolder,
 )
@@ -237,3 +238,13 @@ def test_scan_fields_keeps_canonical_order():
   assert scan_fields(keys, Namespace(fields=None)) == keys
   assert scan_fields(keys, Namespace(fields=("title", "album"))) == \
       ("album", "title")
+
+
+def test_env_minutes(monkeypatch):
+  assert env_minutes("CURATOR_X", 8) == 480
+  monkeypatch.setenv("CURATOR_X", " 2 ")
+  assert env_minutes("CURATOR_X", 8) == 120
+  for bad in ("-1", "1.5", "soon"):
+    monkeypatch.setenv("CURATOR_X", bad)
+    with pytest.raises(SystemExit, match="whole number of minutes"):
+      env_minutes("CURATOR_X", 8)

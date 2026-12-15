@@ -54,6 +54,7 @@ Environment variables:
 | `CURATOR_RIP_VIDEO_FORMAT` | Container for ripped videos. | `mkv` |
 | `CURATOR_RIP_AUDIO_FORMAT` | `flac` or `wav` for ripped CDs. | `flac` |
 | `CURATOR_RIP_EJECT` | Eject each disc when its rip finishes. | `true` |
+| `CURATOR_MIN_MOVIE_LENGTH` | Minutes a folder's median video must run to be tried as movies before a TV season. | `60` |
 | `CURATOR_MIN_VIDEO_LENGTH` | Minutes a DVD/Blu-ray title must run to be ripped. | `8` |
 | `CURATOR_RIP_POST_CMD` | Command run after each rip, as `CMD DIR video\|audio\|data`. | unset |
 
@@ -72,8 +73,8 @@ curator apply /library              # write the queued metadata to /library
 songs, TV shows, and movies using [MusicBrainz][musicbrainz],
 [TVmaze][tvmaze], and [TMDB][tmdb], respectively.
 A folder of videos
-whose median runtime is under an hour is tried as a TV season first,
-then as movies; longer ones the other way round.
+whose median runtime is under `CURATOR_MIN_MOVIE_LENGTH` is tried as a
+TV season first, then as movies; longer ones the other way round.
 
 Changes are written to a YAML queue (default `tmp/changes.yml`,
 relative to the current directory), with the old value as a comment.

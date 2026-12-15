@@ -30,7 +30,20 @@ def videos(count):
     ([], (MOVIE, EPISODE)),
 ])
 def test_lookup_order_by_median_runtime(runtimes, order):
-  assert scan.lookup_order(runtimes) == order
+  assert scan.lookup_order(runtimes, HOUR) == order
+
+
+@needs_ffmpeg
+def test_scan_min_movie_length_env(tmp_path, monkeypatch):
+  root = tmp_path / "root"
+  make_video(root / "Movies" / "Heat (1995).mkv")
+  queue = tmp_path / "q.yml"
+  monkeypatch.setenv("CURATOR_MIN_MOVIE_LENGTH", "0")
+  scan.run_scan(scan_args(root, queue))
+  assert load_queue(queue)["Movies/Heat (1995).mkv"]["type"] == "movie"
+  monkeypatch.setenv("CURATOR_MIN_MOVIE_LENGTH", "an hour")
+  with pytest.raises(SystemExit, match="CURATOR_MIN_MOVIE_LENGTH"):
+    scan.run_scan(scan_args(root, queue))
 
 
 @pytest.mark.parametrize("matched, total, expected", [
