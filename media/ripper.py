@@ -1,7 +1,8 @@
 """Ripping one optical disc: video DVD/BD -> HandBrakeCLI, audio CD
 -> cdparanoia (+ flac), data -> .iso. Rips are built in
-<root>/.inprogress and moved into root when done; a failed rip resumes
-when its disc is reinserted."""
+<root>/.inprogress and moved into root when done, into "Disc N"
+folders when discs share a name; a failed rip resumes when its disc is
+reinserted."""
 
 import fcntl
 import os
@@ -10,7 +11,7 @@ import shutil
 import subprocess
 import sys
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -32,6 +33,7 @@ from .disc import (
     parse_cd_tracks, parse_cdtext, parse_hb_titles, parse_props,
     release_names, safe_name, tv_titles,
 )
+from .music import DISC_FOLDER, parse_disc_folder
 
 PRESET_ENV = "CURATOR_RIP_PRESET"
 VIDEO_FORMAT_ENV = "CURATOR_RIP_VIDEO_FORMAT"
@@ -51,6 +53,8 @@ INPROGRESS_DIR = ".inprogress"
 # Holds the disc key of a rip, to find it again on reinsertion.
 MARKER = ".curator-rip"
 UDEV_CDROM_ID = ("/usr/lib/udev/cdrom_id", "/lib/udev/cdrom_id")
+# Upper bound on "Disc N" folders sharing one name.
+MAX_DISCS = 999
 
 CD_SECTOR_BYTES = 2352
 MIB = 1024 * 1024
@@ -176,6 +180,8 @@ class RipContext:
   settings: RipSettings
   runner: Runner
   log: RipLog
+  # Held while a finished rip picks its folder and moves there.
+  publish_lock: threading.Lock = field(default_factory=threading.Lock)
 
   @property
   def inprogress(self):
@@ -293,11 +299,51 @@ def disc_key(ctx, dev, kind, meta):
   return f"{kind} {ident}" if ident else None
 
 
-def unique_name(ctx, name):
-  """`name`, with a timestamp added if it's taken."""
-  if (ctx.root / name).exists() or (ctx.inprogress / name).exists():
-    return f"{name}_{datetime.now():%Y%m%d_%H%M%S}"
-  return name
+def timestamped(name):
+  return f"{name}_{datetime.now():%Y%m%d_%H%M%S}"
+
+
+def work_name(ctx, name):
+  """`name`, with a timestamp added if another rip is using it."""
+  return timestamped(name) if (ctx.inprogress / name).exists() else name
+
+
+def is_shared_folder(folder):
+  """True if `folder` holds discs in "Disc N" folders."""
+  return any(
+      child.is_dir() and parse_disc_folder(child)
+      and parse_disc_folder(child).nested
+      for child in folder.iterdir()
+  )
+
+
+def free_disc_folder(folder):
+  """The first "Disc N" folder in `folder` that doesn't exist yet."""
+  for number in range(1, MAX_DISCS + 1):
+    disc = folder / DISC_FOLDER.format(number)
+    if not disc.exists():
+      return disc
+  return folder.with_name(timestamped(folder.name))
+
+
+def share_folder(folder):
+  """Move the rip in `folder` to `folder`/Disc 1."""
+  moving = folder.with_name(timestamped(folder.name))
+  folder.rename(moving)
+  folder.mkdir()
+  moving.rename(folder / DISC_FOLDER.format(1))
+
+
+def destination(ctx, name):
+  """Where a finished rip named `name` goes: root/name, or a "Disc N"
+  folder in it once two discs share the name."""
+  dest = ctx.root / name
+  if not dest.exists():
+    return dest
+  if not (dest.is_dir() and is_shared_folder(dest)):
+    share_folder(dest)
+    ctx.log(f"{dest} moved to {dest / DISC_FOLDER.format(1)}")
+  return free_disc_folder(dest)
 
 
 def unfinished_rip(ctx, key):
@@ -341,7 +387,7 @@ def hb_encode(ctx, dev, out, args):
   return True
 
 
-def rip_titles(ctx, dev, work, titles):
+def rip_titles(ctx, dev, work, stem, titles):
   """Encode each of `titles` long enough to be an episode."""
   wanted = [t for t, length in titles if length >= TV_MIN_LENGTH_SECS]
   if not wanted:
@@ -349,18 +395,19 @@ def rip_titles(ctx, dev, work, titles):
     return False
   ok = True
   for title in wanted:
-    out = work / f"{work.name}_t{title:02d}.{ctx.settings.video_format}"
+    out = work / f"{stem}_t{title:02d}.{ctx.settings.video_format}"
     ok = hb_encode(ctx, dev, out, ["-t", title]) and ok
   return ok
 
 
-def rip_video(ctx, dev, work, titles):
-  """Every episode of a TV disc, else the main feature."""
+def rip_video(ctx, dev, work, stem, titles):
+  """Every episode of a TV disc, else the main feature, as files
+  named `stem`."""
   episodes = tv_titles(titles)
   if episodes:
     ctx.log(f"{dev}: looks like TV episodes, ripping every title")
-    return rip_titles(ctx, dev, work, episodes)
-  out = work / f"{work.name}.{ctx.settings.video_format}"
+    return rip_titles(ctx, dev, work, stem, episodes)
+  out = work / f"{stem}.{ctx.settings.video_format}"
   return hb_encode(ctx, dev, out, ["--main-feature"])
 
 
@@ -440,7 +487,7 @@ def rip_track(ctx, dev, work, track, sectors, meta):
   return RIPPED
 
 
-def rip_audio(ctx, dev, work, meta):
+def rip_audio(ctx, dev, work, _stem, meta):
   """Rip every track, skipping unreadable ones. True unless a rip
   failed or no track could be read."""
   tracks = parse_cd_tracks(ctx.output(["cdparanoia", "-Q", "-d", dev]))
@@ -470,9 +517,9 @@ def rip_audio(ctx, dev, work, meta):
 # Data discs
 # ---------------------------------------------------------------------------
 
-def rip_data(ctx, dev, work, _details):
-  """Image the disc to an .iso, resuming a partial one."""
-  iso = work / f"{work.name}.iso"
+def rip_data(ctx, dev, work, stem, _details):
+  """Image the disc to `stem`.iso, resuming a partial one."""
+  iso = work / f"{stem}.iso"
   mib = iso.stat().st_size // MIB if iso.exists() else 0
   if mib:
     ctx.log(f"{dev}: resuming image at {mib} MiB")
@@ -508,13 +555,15 @@ def eject_disc(ctx, dev):
   ctx.log(f"{dev}: couldn't eject the disc, remove it by hand")
 
 
-def publish(ctx, dev, name, kind):
-  """Move a finished rip into root and run the post-rip command."""
-  work, dest = ctx.inprogress / name, ctx.root / name
-  dest.parent.mkdir(parents=True, exist_ok=True)
+def publish(ctx, dev, work, name, kind):
+  """Move a finished rip in `work` into root as `name` and run the
+  post-rip command."""
   (work / MARKER).unlink(missing_ok=True)
-  work.rename(dest)
-  if "/" in name:
+  with ctx.publish_lock:
+    (ctx.root / name).parent.mkdir(parents=True, exist_ok=True)
+    dest = destination(ctx, name)
+    work.rename(dest)
+  if work.parent != ctx.inprogress:
     try:
       work.parent.rmdir()
     except OSError:
@@ -539,15 +588,17 @@ def read_disc(ctx, dev, props):
   return disc_type(props, titles), titles
 
 
-def rip_name(ctx, dev, kind, details):
-  """(name, key): the unfinished rip of this disc, or a new name."""
+def rip_names(ctx, dev, kind, details):
+  """(name, work, key): the disc's name in root, the folder in
+  .inprogress its rip is built in (its unfinished rip, if any), and
+  its key."""
   meta = details if kind == AUDIO_DISC else None
   key = disc_key(ctx, dev, kind, meta)
-  name = unfinished_rip(ctx, key)
-  if name:
+  name = disc_name(ctx, dev, kind, meta)
+  unfinished = unfinished_rip(ctx, key)
+  if unfinished:
     ctx.log(f"{dev}: resuming unfinished rip")
-    return name, key
-  return unique_name(ctx, disc_name(ctx, dev, kind, meta)), key
+  return name, ctx.inprogress / (unfinished or work_name(ctx, name)), key
 
 
 def rip_disc(ctx, dev):
@@ -557,8 +608,7 @@ def rip_disc(ctx, dev):
     ctx.log(f"{dev}: no disc")
     return False
   kind, details = read_disc(ctx, dev, props)
-  name, key = rip_name(ctx, dev, kind, details)
-  work = ctx.inprogress / name
+  name, work, key = rip_names(ctx, dev, kind, details)
   work.mkdir(parents=True, exist_ok=True)
   # A drive that drops off the bus can come back under a new name
   # while its old rip is still running.
@@ -572,10 +622,10 @@ def rip_disc(ctx, dev):
     if key:
       (work / MARKER).write_text(key + "\n", encoding="utf-8")
     ctx.log(f"{dev}: ripping {kind} disc to {work}")
-    ok = RIPPERS[kind](ctx, dev, work, details)
+    ok = RIPPERS[kind](ctx, dev, work, Path(name).name, details)
     eject_disc(ctx, dev)
     if ok:
-      publish(ctx, dev, name, kind)
+      publish(ctx, dev, work, name, kind)
     else:
       ctx.log(f"{dev}: rip FAILED, reinsert the disc to resume ({work})")
     return ok

@@ -170,6 +170,7 @@ def render_filename(template, path, tags):
 # the whole album.
 # ---------------------------------------------------------------------------
 
+DISC_FOLDER = "Disc {}"
 NESTED_DISC_RE = re.compile(r"^disc\s*(\d+)$", re.IGNORECASE)
 SIBLING_DISC_RE = re.compile(r"^(.+?)\s*\(disc\s*(\d+)\)\s*$",
                              re.IGNORECASE)

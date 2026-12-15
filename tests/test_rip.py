@@ -306,12 +306,44 @@ def test_rip_data_disc_and_post_command(make_ctx):
   ]
 
 
-def test_taken_name_gets_a_timestamp(make_ctx):
-  ctx = make_ctx(FakeDrive(PROPS_DVD, label=""))
-  (ctx.root / "disc").mkdir(parents=True)
+def test_discs_sharing_a_name_share_a_folder(make_ctx):
+  drive = FakeDrive(PROPS_DVD, scan=hb_scan(6000))
+  ctx = make_ctx(drive, post_cmd="notify")
+  for _disc in range(3):
+    assert ripper.rip_disc(ctx, "/dev/sr0")
+  assert files_under(ctx.root) == [
+      f"MY_DISC/Disc {n}/MY_DISC.mkv" for n in (1, 2, 3)
+  ]
+  assert drive.commands("notify")[1] == [
+      "notify", str(ctx.root / "MY_DISC" / "Disc 2"), "video",
+  ]
+
+
+def test_cds_sharing_a_name_share_a_folder(make_ctx):
+  ctx = make_ctx(FakeDrive(PROPS_AUDIO))
+  for _disc in range(2):
+    assert ripper.rip_disc(ctx, "/dev/sr0")
+  assert files_under(ctx.root) == [
+      f"The Band/Album Name/Disc {n}/track0{t}.cdda.wav"
+      for n in (1, 2) for t in (1, 2)
+  ]
+
+
+def test_name_in_use_by_another_rip(make_ctx):
+  ctx = make_ctx(FakeDrive(PROPS_DVD, scan=hb_scan(6000)))
+  other = ctx.inprogress / "MY_DISC"
+  other.mkdir(parents=True)
+  (other / ripper.MARKER).write_text("video other\n", encoding="utf-8")
   assert ripper.rip_disc(ctx, "/dev/sr0")
-  assert [p.name for p in ctx.root.iterdir() if p.name != "disc"
-          and not p.name.startswith(".")][0].startswith("disc_")
+  assert files_under(ctx.root / "MY_DISC") == ["MY_DISC.mkv"]
+  assert other.exists()
+
+
+def test_destination_fills_free_disc_folders(make_ctx):
+  ctx = make_ctx(FakeDrive(PROPS_DVD))
+  (ctx.root / "X" / "Disc 2").mkdir(parents=True)
+  assert ripper.destination(ctx, "X") == ctx.root / "X" / "Disc 1"
+  assert ripper.destination(ctx, "Y") == ctx.root / "Y"
 
 
 def test_empty_drive(make_ctx):

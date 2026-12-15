@@ -160,8 +160,9 @@ A `.curignore` file in a library's root works like a `.gitignore`
   inserted, until you press `q` or Ctrl+C. DVDs/Blu-rays are encoded
   with HandBrakeCLI (every episode, or the main feature), audio CDs
   ripped with cdparanoia into `Artist/Album/`, and other discs imaged to
-  `.iso`. Unfinished rips wait in `<root>/.inprogress` and resume when
-  the disc is reinserted. Logs go to `tmp/rip.log` and `tmp/rip/`.
+  `.iso`. Discs that get the same name share its folder as `Disc 1`,
+  `Disc 2`, etc. Unfinished rips wait in `<root>/.inprogress` and resume
+  when the disc is reinserted. Logs go to `tmp/rip.log` and `tmp/rip/`.
 - `normalize <root>`: even out the loudness of all audio files, to
   -16 LUFS by default (`--lufs` to change).
 - `convert <root> <from> <to>`: re-encode audio or remux video from
