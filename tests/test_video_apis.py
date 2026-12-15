@@ -70,12 +70,15 @@ def subtitle(file_id, hash_match=False, downloads=1, **feature):
 # Metadata lookups
 # ---------------------------------------------------------------------------
 
-def tvmaze_api(fake_api, shows, episodes=None):
-  """TVmaze answering a search with `shows` ({id: name}) and each
-  show's episodes with `episodes[id]` (default EPISODES)."""
-  episodes = episodes or {}
+def tvmaze_api(fake_api, shows, episodes=None, premiered=None):
+  """TVmaze answering a search with `shows` ({id: name}), premiering
+  on `premiered[id]` (default none), and each show's episodes with
+  `episodes[id]` (default EPISODES)."""
+  episodes, premiered = episodes or {}, premiered or {}
   api = fake_api(shows=lambda params, body: [
-      {"score": 1, "show": {"id": i, "name": n}} for i, n in shows.items()
+      {"score": 1, "show": {"id": i, "name": n,
+                            "premiered": premiered.get(i)}}
+      for i, n in shows.items()
   ])
   for show_id in shows:
     api.routes[f"/shows/{show_id}/episodes"] = (
@@ -125,10 +128,30 @@ def test_tvmaze_episodes_picks_between_same_named_shows(
   assert titles[(1, 2)] == "My Mentor"
 
 
-def test_tvmaze_episodes_ties_go_to_tvmaze_ranking(fake_api):
+SCRUBS_PREMIERES = {84836: "2026-02-25", 532: "2001-10-02"}
+
+
+def test_tvmaze_episodes_ties_go_to_oldest(fake_api):
   tvmaze_api(fake_api, {84836: "Scrubs", 532: "Scrubs"},
-             {84836: REVIVAL, 532: ORIGINAL})
+             {84836: REVIVAL, 532: ORIGINAL}, SCRUBS_PREMIERES)
+  assert lookups.tvmaze_episodes("Scrubs")[1][(1, 2)] == "My Mentor"
+
+
+def test_tvmaze_episodes_ties_prefer_dated_shows(fake_api):
+  tvmaze_api(fake_api, {84836: "Scrubs", 532: "Scrubs"},
+             {84836: REVIVAL, 532: ORIGINAL}, {84836: "2026-02-25"})
   assert lookups.tvmaze_episodes("Scrubs")[1][(1, 2)] == "My 2nd First Day"
+
+
+def test_tvmaze_episodes_evidence_beats_age(fake_api, tmp_path):
+  tvmaze_api(fake_api, {84836: "Scrubs", 532: "Scrubs"},
+             {84836: REVIVAL, 532: ORIGINAL}, SCRUBS_PREMIERES)
+  season = tmp_path / "Scrubs" / "Season 1"
+  season.mkdir(parents=True)
+  (season / "S01E01 My Return.m4v").touch()
+  titles = lookups.show_episodes("Scrubs", Namespace(), {},
+                                 tmp_path / "Scrubs")
+  assert titles[(1, 2)] == "My 2nd First Day"
 
 
 def test_show_episodes_warns_on_other_show(fake_api, capsys):

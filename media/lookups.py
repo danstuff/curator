@@ -50,10 +50,23 @@ def episode_evidence(local, titles):
   )
 
 
+def oldest_first(date):
+  """Sort key for an ISO `date`: older first, missing ones last."""
+  return not date, date or ""
+
+
+def oldest_best(scored, date_of):
+  """The item of the (score, item) pairs `scored` with the highest
+  score, the one oldest by `date_of` if several tie."""
+  best = max(score for score, _item in scored)
+  tied = [item for score, item in scored if score == best]
+  return min(tied, key=lambda item: oldest_first(date_of(item)))
+
+
 def tvmaze_episodes(show, local=()):
   """(TVmaze's show name, {(season, episode): title}), or None. Among
   shows named `show` (an original and its revival, say), the one best
-  fitting `local` episode guesses; ties go to TVmaze's ranking."""
+  fitting `local` episode guesses; ties go to the oldest."""
   candidates = tvmaze_search(show)
   if not candidates:
     return None
@@ -64,8 +77,11 @@ def tvmaze_episodes(show, local=()):
   if len(same_name) < 2:
     best = (same_name or candidates)[0]
     return best["name"], tvmaze_titles(best["id"])
-  scored = [(c["name"], tvmaze_titles(c["id"])) for c in same_name]
-  return max(scored, key=lambda pair: episode_evidence(local, pair[1]))
+  shows = [(c, tvmaze_titles(c["id"])) for c in same_name]
+  scored = [(episode_evidence(local, titles), (c, titles))
+            for c, titles in shows]
+  best, titles = oldest_best(scored, lambda pair: pair[0].get("premiered"))
+  return best["name"], titles
 
 
 def local_episodes(show_dir):
@@ -96,22 +112,15 @@ def tmdb_score(result, targets):
   )
 
 
-def release_order(result):
-  """Sort key putting older results first and undated ones last."""
-  date = result.get("release_date") or ""
-  return not date, date
-
-
 def best_tmdb_result(results, targets):
   """The result closest to any of `targets`, the oldest if several tie
   (an original over its remake), or None if nothing reaches
   FUZZY_MATCH_THRESHOLD."""
   scored = [(tmdb_score(r, targets), r) for r in results]
-  best_score = max((score for score, _ in scored), default=0.0)
-  if best_score < FUZZY_MATCH_THRESHOLD:
+  if max((score for score, _r in scored), default=0.0) < \
+      FUZZY_MATCH_THRESHOLD:
     return None
-  tied = [r for score, r in scored if score == best_score]
-  return min(tied, key=release_order)
+  return oldest_best(scored, lambda r: r.get("release_date"))
 
 
 def tmdb_movie(title, year, api_key, series=None):
