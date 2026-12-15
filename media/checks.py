@@ -10,8 +10,9 @@ from common.text import leading_int
 
 from .kinds import EPISODE, MOVIE, SONG, entry_type
 from .music import (
-    album_group_key, featured_artists, is_later_disc, normalize_track,
-    strip_filename_track_prefix, track_number_from_filename,
+    album_artist, album_group_key, featured_artists, is_later_disc,
+    normalize_track, strip_filename_track_prefix,
+    track_number_from_filename,
 )
 from .video import (
     episode_from_name, season_episode_from_name, strip_episode_number,
@@ -72,8 +73,7 @@ def check_album(lines, stats, album_dir, group):
 def artist_folder(root, file):
   """The name of the artist folder above `file`'s album, or "" if
   unknown. `root` is the scanned root, or None."""
-  path = Path(root or "") / file
-  return path.parent.parent.name
+  return album_artist((Path(root or "") / file).parent)
 
 
 def check_artist_matches_folder(lines, stats, file, fields, folder):

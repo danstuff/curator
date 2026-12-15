@@ -2,6 +2,7 @@
 one album folder (artist/album/song.ext)."""
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 import mutagen
@@ -153,7 +154,7 @@ def render_filename(template, path, tags):
   track_no = normalize_track(tags.get("tracknumber"))
   title = (tags.get("title") or "").replace(".", "").strip()
   main, features = split_artist(tags.get("artist"),
-                                path.parent.parent.name)
+                                album_artist(path.parent))
   return render_template(template, path, {
       "%num": f"{track_no:02d}" if track_no is not None else "00",
       "%title": title or path.stem,
@@ -163,32 +164,66 @@ def render_filename(template, path, tags):
   })
 
 # ---------------------------------------------------------------------------
-# Multi-disc albums: sibling "Album (Disc 1)", "Album (Disc 2)", ...
-# folders are one album, "Album". Filenames number songs per disc; the
-# queue numbers them across the whole album.
+# Multi-disc albums: "Album/Disc 1", "Album/Disc 2", ... subfolders, or
+# sibling "Album (Disc 1)", "Album (Disc 2)", ... folders, are one album,
+# "Album". Filenames number songs per disc; the queue numbers them across
+# the whole album.
 # ---------------------------------------------------------------------------
 
-DISC_FOLDER_RE = re.compile(r"^(.+?)\s*\(disc\s*(\d+)\)\s*$", re.IGNORECASE)
+NESTED_DISC_RE = re.compile(r"^disc\s*(\d+)$", re.IGNORECASE)
+SIBLING_DISC_RE = re.compile(r"^(.+?)\s*\(disc\s*(\d+)\)\s*$",
+                             re.IGNORECASE)
 
 
-def parse_disc_folder(name):
-  """("Album", 2) for "Album (Disc 2)", else None."""
-  match = DISC_FOLDER_RE.match(name)
-  return (match.group(1), int(match.group(2))) if match else None
+@dataclass(frozen=True)
+class DiscFolder:
+  """One disc's folder: its whole album's folder (which needn't exist
+  for sibling discs), its number, and whether it's nested."""
+  album_dir: Path
+  number: int
+  nested: bool
+
+
+def parse_disc_folder(folder):
+  """DiscFolder for "Album/Disc 2" or "Album (Disc 2)", else None."""
+  folder = Path(folder)
+  match = NESTED_DISC_RE.match(folder.name.strip())
+  if match:
+    return DiscFolder(folder.parent, int(match.group(1)), True)
+  match = SIBLING_DISC_RE.match(folder.name)
+  if match:
+    return DiscFolder(folder.parent / match.group(1), int(match.group(2)),
+                      False)
+  return None
+
+
+def album_folder(album_dir):
+  """The whole album's folder for a disc folder, else album_dir."""
+  parsed = parse_disc_folder(album_dir)
+  return parsed.album_dir if parsed else Path(album_dir)
+
+
+def album_artist(album_dir):
+  """The name of the artist folder above album_dir's album."""
+  return album_folder(album_dir).parent.name
+
+
+def same_album(disc, other):
+  return str(disc.album_dir).casefold() == str(other.album_dir).casefold()
 
 
 def sibling_discs(album_dir):
   """{disc number: dir} for album_dir and its sibling discs, or {}
-  unless album_dir is one disc of several."""
-  parsed = parse_disc_folder(album_dir.name)
+  unless album_dir is a nested disc or one sibling disc of several."""
+  parsed = parse_disc_folder(album_dir)
   if parsed is None:
     return {}
   discs = {}
   for sibling in iter_dirs(album_dir.parent):
-    other = parse_disc_folder(sibling.name)
-    if other and other[0].casefold() == parsed[0].casefold():
-      discs[other[1]] = sibling
-  return discs if len(discs) > 1 else {}
+    other = parse_disc_folder(sibling)
+    if other and same_album(other, parsed):
+      discs[other.number] = sibling
+  return discs if parsed.nested or len(discs) > 1 else {}
 
 
 def album_identity(album_dir):
@@ -198,12 +233,12 @@ def album_identity(album_dir):
   discs = sibling_discs(album_dir)
   if not discs:
     return album_dir.name, 0
-  album_name, disc = parse_disc_folder(album_dir.name)
+  parsed = parse_disc_folder(album_dir)
   offset = sum(
       count_audio_files(disc_dir)
-      for number, disc_dir in discs.items() if number < disc
+      for number, disc_dir in discs.items() if number < parsed.number
   )
-  return album_name, offset
+  return parsed.album_dir.name, offset
 
 
 def count_audio_files(album_dir):
@@ -218,15 +253,15 @@ def album_song_count(album_dir):
 
 def album_group_key(file):
   """The album a queued `file` belongs to, merging disc folders."""
-  album_dir = Path(file).parent
-  parsed = parse_disc_folder(album_dir.name)
-  return album_dir.parent / parsed[0] if parsed else album_dir
+  return album_folder(Path(file).parent)
 
 
 def is_later_disc(file):
-  """True for files in "(Disc N)" folders with N > 1."""
-  parsed = parse_disc_folder(Path(file).parent.name)
-  return bool(parsed) and parsed[1] > 1
+  """True for files in disc folders numbered over 1."""
+  parsed = parse_disc_folder(Path(file).parent)
+  return bool(parsed) and parsed.number > 1
+
+
 # ---------------------------------------------------------------------------
 # scan
 # ---------------------------------------------------------------------------
@@ -297,7 +332,7 @@ def compute_scan_change(root, path, args, cache):
   their existing tags (missing ones null) for check to flag."""
   path = Path(path).absolute()
   current = read_song_tags(path)
-  artist_name = path.parent.parent.name
+  artist_name = album_artist(path.parent)
   if path.parent not in cache:
     cache[path.parent] = (
         *album_identity(path.parent), album_song_count(path.parent),

@@ -371,21 +371,23 @@ def test_scan_writes_null_genre_for_untagged_albums(fake_mb,
 
 
 @needs_ffmpeg
-def test_scan_numbers_disc_folders_across_the_album(fake_mb,
+@pytest.mark.parametrize("disc", ["Album (Disc {})", "Album/Disc {}"])
+def test_scan_numbers_disc_folders_across_the_album(fake_mb, disc,
                                                     tmp_path, answer,
                                                     capsys):
   root = tmp_path / "root"
-  make_audio(root / "Artist A" / "Album (Disc 1)" / "01 - first song.mp3",
+  first = f"Artist A/{disc.format(1)}/01 - first song.mp3"
+  second = f"Artist A/{disc.format(2)}/01 - second song.mp3"
+  make_audio(root / first,
              "-metadata", "title=First Song", "-metadata", "track=1")
-  make_audio(root / "Artist A" / "Album (Disc 2)" / "01 - second song.mp3",
+  make_audio(root / second,
              "-metadata", "title=Second Song", "-metadata", "track=1")
   queue = tmp_path / "q.yml"
   scan.run_scan(music_scan_args(root, queue, musicbrainz=True))
   entries = load_queue(queue)
   assert fake_mb.searches == [("Artist A", "Album")]
-  assert entries["Artist A/Album (Disc 1)/01 - first song.mp3"][
-      "tracknumber"] == 1
-  assert entries["Artist A/Album (Disc 2)/01 - second song.mp3"] == {
+  assert entries[first]["tracknumber"] == 1
+  assert entries[second] == {
       "type": "song", "album": "Album", "artist": "Artist A, Guest",
       "genre": "Hip Hop",
       "title": "Second Song", "tracknumber": 2,
@@ -411,6 +413,29 @@ def test_album_identity(tmp_path):
   assert music.album_identity(artist / "album (disc 2)") == ("album", 5)
   assert music.album_identity(artist / "Solo (Disc 1)") == (
       "Solo (Disc 1)", 0)
+
+
+def test_album_identity_nested_discs(tmp_path):
+  album = tmp_path / "Artist" / "Album"
+  for disc, count in (("Disc 1", 3), ("disc 2", 1)):
+    (album / disc).mkdir(parents=True)
+    for i in range(count):
+      (album / disc / f"{i + 1:02} - x.mp3").touch()
+  (tmp_path / "Artist" / "Solo" / "Disc 1").mkdir(parents=True)
+  assert music.album_identity(album / "Disc 1") == ("Album", 0)
+  assert music.album_identity(album / "disc 2") == ("Album", 3)
+  assert music.album_song_count(album / "disc 2") == 4
+  assert music.album_identity(tmp_path / "Artist" / "Solo" / "Disc 1") \
+      == ("Solo", 0)
+
+
+def test_album_artist_and_group_key():
+  assert music.album_artist(Path("A/Album")) == "A"
+  assert music.album_artist(Path("A/Album/Disc 2")) == "A"
+  assert music.album_artist(Path("A/Album (Disc 2)")) == "A"
+  assert music.album_group_key("A/Album/Disc 2/x.mp3") == Path("A/Album")
+  assert music.is_later_disc("A/Album/Disc 2/x.mp3")
+  assert not music.is_later_disc("A/Album/Disc 1/x.mp3")
 
 
 # ---------------------------------------------------------------------------

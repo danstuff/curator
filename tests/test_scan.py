@@ -158,6 +158,8 @@ def test_check_groups_by_type():
 def test_artist_folder():
   assert checks.artist_folder("/lib/Artist", "Album/x.mp3") == "Artist"
   assert checks.artist_folder(None, "Album/x.mp3") == ""
+  assert checks.artist_folder("/lib", "Artist/Album/Disc 2/x.mp3") \
+      == "Artist"
 
 
 def make_three_albums(root):
