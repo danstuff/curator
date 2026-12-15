@@ -50,7 +50,6 @@ Environment variables:
 | `CURATOR_TMDB_API_KEY` | TMDB API key for movie lookups. Without it, movie titles come from filenames. | unset |
 | `CURATOR_OPENSUBTITLES_API_KEY` | OpenSubtitles API key, needed for `scan --subs`. | unset |
 | `CURATOR_OPENSUBTITLES_USERNAME` / `_PASSWORD` | Optional OpenSubtitles login, for a higher daily download quota. | unset |
-| `CURATOR_SEASON_THRESHOLD` | Folders with more than this many videos are tried as a TV season before a movie series. | `8` |
 | `CURATOR_RIP_PRESET` | HandBrake preset for ripped videos. | `Fast 720p30` |
 | `CURATOR_RIP_VIDEO_FORMAT` | Container for ripped videos. | `mkv` |
 | `CURATOR_RIP_AUDIO_FORMAT` | `flac` or `wav` for ripped CDs. | `flac` |
@@ -71,6 +70,9 @@ curator apply /library              # write the queued metadata to /library
 `curator scan <root> [queue]` walks the library and fetches metadata for
 songs, TV shows, and movies using [MusicBrainz][musicbrainz],
 [TVmaze][tvmaze], and [TMDB][tmdb], respectively.
+A folder of videos
+whose median runtime is under an hour is tried as a TV season first,
+then as movies; longer ones the other way round.
 
 Changes are written to a YAML queue (default `tmp/changes.yml`,
 relative to the current directory), with the old value as a comment.

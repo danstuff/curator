@@ -95,7 +95,6 @@ def test_scan_leaves_disagreeing_episode(tmp_path, monkeypatch, capsys):
       show, {(1, 1): "Piotr Adamczyk/Daria Zawiałow"},
   ))
   queue = tmp_path / "changes.yml"
-  monkeypatch.setenv("CURATOR_SEASON_THRESHOLD", "0")
   scan.run_scan(scan_args(root, queue))
   assert "TVmaze's S01E01 is 'Piotr Adamczyk/Daria Zawiałow', not " \
       "'George Carlin'" in capsys.readouterr().err
@@ -220,10 +219,11 @@ def test_tag_round_trip(tmp_path, ext):
 
 
 @needs_ffmpeg
-def test_scan_and_apply(tmp_path, monkeypatch):
+def test_scan_and_apply(tmp_path, monkeypatch, feature_length):
   root = tmp_path / "root"
   make_video(root / "Show" / "Season 1" / "02 - Diversity.mkv")
-  make_video(root / "Heat" / "Heat (1995).mp4", "-metadata", "title=Heat")
+  feature_length(make_video(root / "Heat" / "Heat (1995).mp4",
+                            "-metadata", "title=Heat"))
   monkeypatch.setattr(lookups, "tvmaze_episodes", lambda show, local: (
       show, {(1, 2): "Diversity Day"},
   ))
@@ -401,6 +401,14 @@ def test_convert_subfolder(tmp_path, capsys):
 
 
 @needs_ffmpeg
+def test_runtime_secs(tmp_path):
+  path = make_video(tmp_path / "v.mkv")
+  assert video.runtime_secs(path) == pytest.approx(1, abs=0.5)
+  (tmp_path / "bad.mkv").write_text("not a video")
+  assert video.runtime_secs(tmp_path / "bad.mkv") is None
+
+
+@needs_ffmpeg
 def test_write_tags_warns_about_unsupported_fields(tmp_path, capsys):
   path = make_video(tmp_path / "Show" / "Season 1" / "e.avi")
   video.write_tags(path, {"show": "Show", "season": 1, "episode": 2,
@@ -416,7 +424,6 @@ def test_scan_without_tvmaze_match_uses_filename(tmp_path, monkeypatch,
   root = tmp_path / "root"
   make_video(root / "Show" / "Season 3" / "S03E07 - Seven.mkv")
   queue = tmp_path / "q.yml"
-  monkeypatch.setenv("CURATOR_SEASON_THRESHOLD", "0")
   scan.run_scan(scan_args(root, queue))
   assert "No TVmaze match found" in capsys.readouterr().err
   assert load_queue(queue) == {"Show/Season 3/S03E07 - Seven.mkv": {

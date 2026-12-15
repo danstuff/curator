@@ -13,24 +13,24 @@ from conftest import (
 )
 
 
+HOUR = 60 * 60
+
+
 def videos(count):
   return [Path(f"Show/Season 1/S01E{i:02}.mkv") for i in range(count)]
 
 
-@pytest.mark.parametrize("count, order", [
-    (1, (MOVIE, EPISODE)), (8, (MOVIE, EPISODE)), (9, (EPISODE, MOVIE)),
+@pytest.mark.parametrize("runtimes, order", [
+    ([HOUR - 1], (EPISODE, MOVIE)),
+    ([HOUR], (MOVIE, EPISODE)),
+    ([1300, 1350, 7000], (EPISODE, MOVIE)),
+    ([1300, 7000, 7000], (MOVIE, EPISODE)),
+    ([None, 1300], (EPISODE, MOVIE)),
+    ([None], (MOVIE, EPISODE)),
+    ([], (MOVIE, EPISODE)),
 ])
-def test_lookup_order_threshold(count, order):
-  assert scan.lookup_order(videos(count), 8) == order
-
-
-def test_season_threshold_env(monkeypatch):
-  assert scan.season_threshold() == 8
-  monkeypatch.setenv("CURATOR_SEASON_THRESHOLD", " 2 ")
-  assert scan.season_threshold() == 2
-  monkeypatch.setenv("CURATOR_SEASON_THRESHOLD", "-1")
-  with pytest.raises(SystemExit, match="whole number"):
-    scan.season_threshold()
+def test_lookup_order_by_median_runtime(runtimes, order):
+  assert scan.lookup_order(runtimes) == order
 
 
 @pytest.mark.parametrize("matched, total, expected", [
@@ -59,18 +59,19 @@ def state(*argv):
   return scan.ScanState(Path("r"), cli_args("scan", "r", *argv), True)
 
 
-@pytest.mark.parametrize("count, episodes, movies, kind, calls", [
-    (9, True, True, EPISODE, [EPISODE]),
-    (9, False, True, MOVIE, [EPISODE, MOVIE]),
-    (2, True, True, MOVIE, [MOVIE]),
-    (2, True, False, EPISODE, [MOVIE, EPISODE]),
-    (9, False, False, EPISODE, [EPISODE, MOVIE]),
-    (2, False, False, MOVIE, [MOVIE, EPISODE]),
+@pytest.mark.parametrize("secs, episodes, movies, kind, calls", [
+    (1300, True, True, EPISODE, [EPISODE]),
+    (1300, False, True, MOVIE, [EPISODE, MOVIE]),
+    (HOUR, True, True, MOVIE, [MOVIE]),
+    (HOUR, True, False, EPISODE, [MOVIE, EPISODE]),
+    (1300, False, False, EPISODE, [EPISODE, MOVIE]),
+    (HOUR, False, False, MOVIE, [MOVIE, EPISODE]),
 ])
-def test_video_kind_fallback(monkeypatch, capsys, count, episodes, movies,
+def test_video_kind_fallback(monkeypatch, capsys, secs, episodes, movies,
                              kind, calls):
   made = fake_fits(monkeypatch, episodes, movies)
-  assert scan.video_kind(Path("Show/Season 1"), videos(count),
+  monkeypatch.setattr(scan, "runtime_secs", lambda _path: secs)
+  assert scan.video_kind(Path("Show/Season 1"), videos(2),
                          state()) == kind
   assert made == calls
   neither = "neither TVmaze nor TMDB" in capsys.readouterr().err
@@ -79,6 +80,7 @@ def test_video_kind_fallback(monkeypatch, capsys, count, episodes, movies,
 
 def test_video_kind_without_lookups(monkeypatch):
   made = fake_fits(monkeypatch, True, True)
+  monkeypatch.setattr(scan, "runtime_secs", lambda _path: 1300)
   kind = scan.video_kind(Path("S/1"), videos(9),
                          state("--fields", "show,series"))
   assert (kind, made) == (EPISODE, [])
@@ -105,7 +107,8 @@ def test_movies_fit_needs_most_matched(monkeypatch):
 
 
 @needs_ffmpeg
-def test_scan_mixed_library(tmp_path, monkeypatch, answer, capsys):
+def test_scan_mixed_library(tmp_path, monkeypatch, answer, capsys,
+                            feature_length):
   root = tmp_path / "root"
   album = root / "Music" / "Artist" / "Album"
   make_audio(album / "01 - One.mp3")
@@ -115,7 +118,7 @@ def test_scan_mixed_library(tmp_path, monkeypatch, answer, capsys):
   titles = {(1, n): f"Part {chr(ord('A') + n)}" for n in range(1, 10)}
   for (_season, number), title in titles.items():
     make_video(season / f"S01E{number:02} - {title}.mkv")
-  make_video(root / "Movies" / "Heat (1995).mkv")
+  feature_length(make_video(root / "Movies" / "Heat (1995).mkv"))
   monkeypatch.setattr(lookups, "tvmaze_episodes", lambda show, local: (
       (show, titles) if show == "Show" else None))
   queue = tmp_path / "q.yml"

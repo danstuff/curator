@@ -3,13 +3,13 @@ media folder holds, and queue its changes.
 
 Each folder directly holding media is scanned as a unit. Mostly audio:
 an album, its parent folder the artist. Mostly video: a season of a
-show (its parent folder the show) or a series of movies. Folders with
-more than $CURATOR_SEASON_THRESHOLD videos are tried as a season on TVmaze
-first, then as movies on TMDB; smaller folders the other way round.
+show (its parent folder the show) or a series of movies. Folders whose
+median video runs under MOVIE_MIN_RUNTIME_SECS are tried as a season on
+TVmaze first, then as movies on TMDB; longer ones the other way round.
 A lookup fails if it matches fewer than MIN_MATCHED_FRACTION of the
 folder's videos."""
 
-import os
+import statistics
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,10 +36,11 @@ from .musicbrainz import CONTACT_ENV, configure_musicbrainz
 from .subtitles import SUBTITLES_DIR, queue_subtitles, subtitle_setup
 from .video import (
     INT_FIELDS, VIDEO_FIELDS, guess_episode, guess_movie, read_tags,
+    runtime_secs,
 )
 
-SEASON_THRESHOLD_ENV = "CURATOR_SEASON_THRESHOLD"
-DEFAULT_SEASON_THRESHOLD = 8
+# Folders whose median video is this long are tried as movies first.
+MOVIE_MIN_RUNTIME_SECS = 60 * 60
 # A lookup must match at least this share of a folder's videos.
 MIN_MATCHED_FRACTION = 0.5
 # Video fields scan takes from folder names alone, without a lookup.
@@ -52,7 +53,6 @@ class ScanState:
   root: Path
   args: Any
   read_videos: bool
-  season_threshold: int = DEFAULT_SEASON_THRESHOLD
   cache: dict = field(default_factory=dict)
   # Album folders and (video, kind) pairs scanned, for art/subtitles.
   albums: list = field(default_factory=list)
@@ -94,22 +94,12 @@ def movies_fit(videos, state):
   return mostly_matched(matched, len(videos))
 
 
-def season_threshold():
-  """$CURATOR_SEASON_THRESHOLD, else DEFAULT_SEASON_THRESHOLD. Exits
-  if it isn't a whole number."""
-  text = os.environ.get(SEASON_THRESHOLD_ENV, "").strip()
-  if not text:
-    return DEFAULT_SEASON_THRESHOLD
-  if not text.isdigit():
-    sys.exit(f"Error: ${SEASON_THRESHOLD_ENV} must be a whole number, "
-             f"not {text!r}.")
-  return int(text)
-
-
-def lookup_order(videos, threshold):
-  """(first, second) kinds to try for a folder of `videos`: seasons
-  first if there are more than `threshold`."""
-  if len(videos) > threshold:
+def lookup_order(runtimes):
+  """(first, second) kinds to try for videos of `runtimes` seconds
+  (None if unknown): movies first if the median known one is at least
+  MOVIE_MIN_RUNTIME_SECS, or none is known."""
+  known = [secs for secs in runtimes if secs is not None]
+  if known and statistics.median(known) < MOVIE_MIN_RUNTIME_SECS:
     return EPISODE, MOVIE
   return MOVIE, EPISODE
 
@@ -123,7 +113,7 @@ def video_kind(folder, videos, state):
   """EPISODE or MOVIE: the first kind in lookup_order whose lookup
   fits most of `videos`, else (warned) the first one tried. Without
   lookups, just the first one."""
-  order = lookup_order(videos, state.season_threshold)
+  order = lookup_order([runtime_secs(v) for v in videos])
   if not needs_lookups(state.args):
     return order[0]
   fits = {
@@ -367,7 +357,6 @@ def run_scan(args):
   """Queue changes for every media file under root, then download
   album art and subtitles. A group with any change is queued whole.
   With --only, only its files are scanned, and all are queued."""
-  threshold = season_threshold()
   read_videos = note_missing_services(args)
   if args.fields:
     note(f"only scanning {', '.join(args.fields)}; not downloading art "
@@ -376,8 +365,7 @@ def run_scan(args):
   subtitles = None
   if read_videos and args.subs and not args.fields:
     subtitles = subtitle_setup(args)
-  state = ScanState(Path(args.root).absolute(), args, read_videos,
-                    threshold)
+  state = ScanState(Path(args.root).absolute(), args, read_videos)
   progress = resume_progress(args)
   if progress:
     state.progress = progress

@@ -149,6 +149,14 @@ def read_tags(path):
   return tags
 
 
+def runtime_secs(path):
+  """`path`'s length in seconds, or None if ffprobe can't tell."""
+  try:
+    return float(ffprobe_json(path)["format"]["duration"])
+  except (RuntimeError, KeyError, ValueError):
+    return None
+
+
 def metadata_args(path, fields):
   args = []
   for field, key in tag_keys(path).items():

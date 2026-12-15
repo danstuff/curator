@@ -22,9 +22,7 @@ from .ripper import (
     EJECT_ENV, INPROGRESS_DIR, POST_CMD_ENV, PRESET_ENV, RIP_LOG,
     VIDEO_FORMAT_ENV,
 )
-from .scan import (
-    DEFAULT_SEASON_THRESHOLD, SEASON_THRESHOLD_ENV, run_scan,
-)
+from .scan import run_scan
 from .subtitles import (
     API_KEY_ENV, DEFAULT_SUB_LANG, PASSWORD_ENV, SUBTITLES_DIR,
     USERNAME_ENV, subtitle_language,
@@ -48,9 +46,6 @@ environment variables:
   {API_KEY_ENV}  OpenSubtitles API key, for --subs
   {USERNAME_ENV} / _PASSWORD  optional OpenSubtitles
                                login, for a higher download quota
-  {SEASON_THRESHOLD_ENV}     folders with more than this many videos
-                               are tried as a TV season before movies
-                               (default: {DEFAULT_SEASON_THRESHOLD})
 """
 
 

@@ -330,7 +330,6 @@ def test_scan_only_queues_given_fields(fake_api, tmp_path):
 @needs_ffmpeg
 def test_scan_only_folder_fields_skips_lookups(fake_api, tmp_path,
                                                monkeypatch):
-  monkeypatch.setenv("CURATOR_SEASON_THRESHOLD", "0")
   api = fake_api()
   root = tmp_path / "root"
   make_video(root / "Show" / "Season 2" / "S02E05 - X.mkv")
@@ -433,10 +432,11 @@ def subtitle_api(fake_api):
 
 
 @needs_ffmpeg
-def test_scan_downloads_subtitles(fake_api, tmp_path, capsys):
+def test_scan_downloads_subtitles(fake_api, tmp_path, capsys,
+                                  feature_length):
   root = tmp_path / "root"
   episode = make_video(root / "Show" / "Season 2" / "S02E05 - X.mkv")
-  make_video(root / "Heat" / "Heat (1995).avi")
+  feature_length(make_video(root / "Heat" / "Heat (1995).avi"))
   api = subtitle_api(fake_api)
   scan.run_scan(subtitle_scan_args(root, tmp_path))
   subs_dir = tmp_path / SUBTITLES_DIR

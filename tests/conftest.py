@@ -54,6 +54,20 @@ def scan_args(root, queue, *extra, **settings):
 
 
 @pytest.fixture
+def feature_length(monkeypatch):
+  """feature_length(*paths) makes scan see `paths` as movie length;
+  other videos keep their real runtime."""
+  from media import scan
+
+  def set_long(*paths):
+    real = scan.runtime_secs
+    long = {Path(p) for p in paths}
+    monkeypatch.setattr(scan, "runtime_secs", lambda path: (
+        scan.MOVIE_MIN_RUNTIME_SECS if path in long else real(path)))
+  return set_long
+
+
+@pytest.fixture
 def answer(monkeypatch):
   """answer("2") makes every check prompt pick option 2."""
   def set_answer(choice):
