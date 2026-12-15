@@ -371,13 +371,12 @@ def test_scan_writes_null_genre_for_untagged_albums(fake_mb,
 
 
 @needs_ffmpeg
-@pytest.mark.parametrize("disc", ["Album (Disc {})", "Album/Disc {}"])
-def test_scan_numbers_disc_folders_across_the_album(fake_mb, disc,
+def test_scan_numbers_disc_folders_across_the_album(fake_mb,
                                                     tmp_path, answer,
                                                     capsys):
   root = tmp_path / "root"
-  first = f"Artist A/{disc.format(1)}/01 - first song.mp3"
-  second = f"Artist A/{disc.format(2)}/01 - second song.mp3"
+  first = "Artist A/Album/Disc 1/01 - first song.mp3"
+  second = "Artist A/Album/Disc 2/01 - second song.mp3"
   make_audio(root / first,
              "-metadata", "title=First Song", "-metadata", "track=1")
   make_audio(root / second,
@@ -402,20 +401,6 @@ def test_scan_numbers_disc_folders_across_the_album(fake_mb, disc,
 
 
 def test_album_identity(tmp_path):
-  artist = tmp_path / "Artist"
-  for disc, count in (("Album (Disc 1)", 5), ("album (disc 2)", 1)):
-    (artist / disc).mkdir(parents=True)
-    for i in range(count):
-      (artist / disc / f"{i + 1:02} - x.mp3").touch()
-  (artist / "Album (Disc 1)" / "cover.jpg").touch()
-  (artist / "Solo (Disc 1)").mkdir()
-  assert music.album_identity(artist / "Album (Disc 1)") == ("Album", 0)
-  assert music.album_identity(artist / "album (disc 2)") == ("album", 5)
-  assert music.album_identity(artist / "Solo (Disc 1)") == (
-      "Solo (Disc 1)", 0)
-
-
-def test_album_identity_nested_discs(tmp_path):
   album = tmp_path / "Artist" / "Album"
   for disc, count in (("Disc 1", 3), ("disc 2", 1)):
     (album / disc).mkdir(parents=True)
@@ -432,10 +417,11 @@ def test_album_identity_nested_discs(tmp_path):
 def test_album_artist_and_group_key():
   assert music.album_artist(Path("A/Album")) == "A"
   assert music.album_artist(Path("A/Album/Disc 2")) == "A"
-  assert music.album_artist(Path("A/Album (Disc 2)")) == "A"
   assert music.album_group_key("A/Album/Disc 2/x.mp3") == Path("A/Album")
   assert music.is_later_disc("A/Album/Disc 2/x.mp3")
   assert not music.is_later_disc("A/Album/Disc 1/x.mp3")
+  # Sibling "(Disc N)" folders are albums of their own.
+  assert music.album_group_key("A/B (Disc 2)/x.mp3") == Path("A/B (Disc 2)")
 
 
 # ---------------------------------------------------------------------------

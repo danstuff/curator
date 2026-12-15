@@ -2,7 +2,6 @@
 one album folder (artist/album/song.ext)."""
 
 import re
-from dataclasses import dataclass
 from pathlib import Path
 
 import mutagen
@@ -164,44 +163,25 @@ def render_filename(template, path, tags):
   })
 
 # ---------------------------------------------------------------------------
-# Multi-disc albums: "Album/Disc 1", "Album/Disc 2", ... subfolders, or
-# sibling "Album (Disc 1)", "Album (Disc 2)", ... folders, are one album,
-# "Album". Filenames number songs per disc; the queue numbers them across
-# the whole album.
+# Multi-disc albums: "Album/Disc 1", "Album/Disc 2", ... subfolders are
+# one album, "Album". Filenames number songs per disc; the queue numbers
+# them across the whole album.
 # ---------------------------------------------------------------------------
 
 DISC_FOLDER = "Disc {}"
-NESTED_DISC_RE = re.compile(r"^disc\s*(\d+)$", re.IGNORECASE)
-SIBLING_DISC_RE = re.compile(r"^(.+?)\s*\(disc\s*(\d+)\)\s*$",
-                             re.IGNORECASE)
+DISC_FOLDER_RE = re.compile(r"^disc\s*(\d+)$", re.IGNORECASE)
 
 
-@dataclass(frozen=True)
-class DiscFolder:
-  """One disc's folder: its whole album's folder (which needn't exist
-  for sibling discs), its number, and whether it's nested."""
-  album_dir: Path
-  number: int
-  nested: bool
-
-
-def parse_disc_folder(folder):
-  """DiscFolder for "Album/Disc 2" or "Album (Disc 2)", else None."""
-  folder = Path(folder)
-  match = NESTED_DISC_RE.match(folder.name.strip())
-  if match:
-    return DiscFolder(folder.parent, int(match.group(1)), True)
-  match = SIBLING_DISC_RE.match(folder.name)
-  if match:
-    return DiscFolder(folder.parent / match.group(1), int(match.group(2)),
-                      False)
-  return None
+def disc_number(folder):
+  """2 for a "Disc 2" folder, else None."""
+  match = DISC_FOLDER_RE.match(Path(folder).name.strip())
+  return int(match.group(1)) if match else None
 
 
 def album_folder(album_dir):
   """The whole album's folder for a disc folder, else album_dir."""
-  parsed = parse_disc_folder(album_dir)
-  return parsed.album_dir if parsed else Path(album_dir)
+  album_dir = Path(album_dir)
+  return album_dir.parent if disc_number(album_dir) else album_dir
 
 
 def album_artist(album_dir):
@@ -209,22 +189,15 @@ def album_artist(album_dir):
   return album_folder(album_dir).parent.name
 
 
-def same_album(disc, other):
-  return str(disc.album_dir).casefold() == str(other.album_dir).casefold()
-
-
 def sibling_discs(album_dir):
-  """{disc number: dir} for album_dir and its sibling discs, or {}
-  unless album_dir is a nested disc or one sibling disc of several."""
-  parsed = parse_disc_folder(album_dir)
-  if parsed is None:
+  """{disc number: dir} for every disc of album_dir's album, or {}
+  unless album_dir is a disc folder."""
+  if disc_number(album_dir) is None:
     return {}
-  discs = {}
-  for sibling in iter_dirs(album_dir.parent):
-    other = parse_disc_folder(sibling)
-    if other and same_album(other, parsed):
-      discs[other.number] = sibling
-  return discs if parsed.nested or len(discs) > 1 else {}
+  return {
+      disc_number(sibling): sibling
+      for sibling in iter_dirs(album_dir.parent) if disc_number(sibling)
+  }
 
 
 def album_identity(album_dir):
@@ -234,12 +207,12 @@ def album_identity(album_dir):
   discs = sibling_discs(album_dir)
   if not discs:
     return album_dir.name, 0
-  parsed = parse_disc_folder(album_dir)
+  disc = disc_number(album_dir)
   offset = sum(
       count_audio_files(disc_dir)
-      for number, disc_dir in discs.items() if number < parsed.number
+      for number, disc_dir in discs.items() if number < disc
   )
-  return parsed.album_dir.name, offset
+  return album_dir.parent.name, offset
 
 
 def count_audio_files(album_dir):
@@ -259,8 +232,7 @@ def album_group_key(file):
 
 def is_later_disc(file):
   """True for files in disc folders numbered over 1."""
-  parsed = parse_disc_folder(Path(file).parent)
-  return bool(parsed) and parsed.number > 1
+  return (disc_number(Path(file).parent) or 0) > 1
 
 
 # ---------------------------------------------------------------------------

@@ -166,10 +166,10 @@ def test_check_album_genres(tmp_path, answer, capsys):
 def test_check_accepts_disc_relative_filename_numbers(tmp_path,
                                                      answer, capsys):
   queue = write_queue(tmp_path / "q.yml", (
-      "A/B (Disc 1)/01 - one.mp3:\n  title: One\n  tracknumber: 1\n"
-      "A/B (Disc 2)/01 - x.mp3:\n  title: Two\n"
+      "A/B/Disc 1/01 - one.mp3:\n  title: One\n  tracknumber: 1\n"
+      "A/B/Disc 2/01 - x.mp3:\n  title: Two\n"
       "  tracknumber: 2  # was: 1  # OK\n"
-      "A/B (Disc 2)/02 - y.mp3:\n  title: Three\n  tracknumber: 3\n"
+      "A/B/Disc 2/02 - y.mp3:\n  title: Three\n  tracknumber: 3\n"
   ))
   answer("2")
   checks.run_check(Namespace(queue=queue))

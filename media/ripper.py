@@ -33,7 +33,7 @@ from .disc import (
     parse_cd_tracks, parse_cdtext, parse_hb_titles, parse_props,
     release_names, safe_name, tv_titles,
 )
-from .music import DISC_FOLDER, parse_disc_folder
+from .music import DISC_FOLDER, disc_number
 
 PRESET_ENV = "CURATOR_RIP_PRESET"
 VIDEO_FORMAT_ENV = "CURATOR_RIP_VIDEO_FORMAT"
@@ -311,9 +311,7 @@ def work_name(ctx, name):
 def is_shared_folder(folder):
   """True if `folder` holds discs in "Disc N" folders."""
   return any(
-      child.is_dir() and parse_disc_folder(child)
-      and parse_disc_folder(child).nested
-      for child in folder.iterdir()
+      child.is_dir() and disc_number(child) for child in folder.iterdir()
   )
 
 

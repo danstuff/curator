@@ -20,7 +20,6 @@ Some examples of possible formats:
 ```
 Music/Eagles/Hotel California/03 Life in the Fast Lane.mp3
 Music/Eagles/Hotel California/Disc 2/01 Bonus.mp3
-Music/Eagles/Hotel California (Disc 2)/01 Bonus.mp3
 TV/Futurama/Season 02/S02E07 A Head in the Polls.mp4
 Movies/Harry Potter/Harry Potter and the Sorcerer's Stone (2001).mkv
 ```
@@ -110,7 +109,7 @@ All types:
 - The filename matches neither the new title nor the new number (or
   year, for movies).
 
-Songs (grouped by album, merging "Disc N" and "(Disc N)" folders):
+Songs (grouped by album, merging its "Disc N" folders):
 
 - Only some songs got a new track number, or the numbers skip some.
 - Two songs share a track number, or disagree on the total ("3/12").
