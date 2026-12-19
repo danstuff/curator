@@ -1,4 +1,5 @@
 from argparse import Namespace
+from pathlib import Path
 
 import pytest
 
@@ -62,3 +63,88 @@ def test_check_song_warnings(tmp_path, answer, capsys):
   assert "disagree on album" in out
   assert "doesn't start with the artist folder's name 'A'" in out
   assert "disagree on artist" not in out
+
+
+def test_song_fields_add_discnumber_only_in_disc_folders():
+  assert "discnumber" in music.song_fields(Path("A/Album/Disc 2"))
+  assert "discnumber" not in music.song_fields(Path("A/Album"))
+
+
+@pytest.mark.parametrize("current, disc, expected", [
+    (None, 2, "2"),
+    ("1", 2, "2"),
+    ("2/3", 2, None),  # the total is kept
+    (None, None, None),  # not a disc folder
+])
+def test_queue_folder_disc(current, disc, expected):
+  updates = {}
+  music.queue_folder_disc(updates, {"discnumber": current}, disc)
+  assert updates.get("discnumber") == expected
+
+
+@pytest.mark.parametrize("layout, stem, expected", [
+    (music.AlbumLayout("A", 5, {1: 0, 2: 3}, disc_folder=2), "05 x",
+     {5, 2}),
+    (music.AlbumLayout("A", 5, {1: 0, 2: 3}, disc_folder=2), "2-02 x",
+     {2}),
+    (music.AlbumLayout("A", 5, {1: 0, 2: 3}, disc_prefixed=True),
+     "2-02 x", {2, 5}),
+    (music.AlbumLayout("A", 5), "2-02 x", {2}),
+    (music.AlbumLayout("A", 5), "05 x", {5}),
+    (music.AlbumLayout("A", 5), "x", set()),
+])
+def test_filename_tracks(layout, stem, expected):
+  assert music.filename_tracks(layout, stem) == expected
+
+
+def disc_queue(tmp_path, entries):
+  """A queue of `entries` ({file: tracknumber}) whose root holds
+  their files, so check can see the album's discs."""
+  root = tmp_path / "root"
+  for file in entries:
+    (root / file).parent.mkdir(parents=True, exist_ok=True)
+    (root / file).touch()
+  text = "".join(
+      f"{file}:\n  title: Song {i}\n  tracknumber: {track}\n"
+      for i, (file, track) in enumerate(entries.items())
+  )
+  queue = tmp_path / "q.yml"
+  queue.write_text(f"# root: {root}\n{text}", encoding="utf-8")
+  return queue
+
+
+def test_check_accepts_filenames_numbered_either_way(tmp_path, answer,
+                                                     capsys):
+  queue = disc_queue(tmp_path, {
+      "A/B/Disc 1/01 x.mp3": 1, "A/B/Disc 1/02 x.mp3": 2,
+      # Filenames numbered across the album, tags per disc.
+      "A/B/Disc 2/03 x.mp3": 1, "A/B/Disc 2/04 x.mp3": 2,
+      # Filenames numbered per disc, tags across the album.
+      "A/C/1-01 x.mp3": 1, "A/C/2-01 x.mp3": 2,
+  })
+  answer("2")
+  checks.run_check(Namespace(queue=queue))
+  assert "No inconsistencies found" in capsys.readouterr().out
+
+
+def test_check_still_flags_filename_numbers_matching_neither(
+    tmp_path, answer, capsys):
+  queue = disc_queue(tmp_path, {
+      "A/B/Disc 1/01 x.mp3": 1,
+      "A/B/Disc 2/05 x.mp3": 1, "A/B/Disc 2/02 x.mp3": 2,
+  })
+  answer("2")
+  checks.run_check(Namespace(queue=queue))
+  assert "05 x.mp3: filename doesn't match" in capsys.readouterr().out
+
+
+def test_check_disc_numbers(tmp_path, answer, capsys):
+  queue = write_queue(tmp_path / "q.yml", (
+      "A/B/Disc 1/01 x.mp3: {title: X, tracknumber: 1, discnumber: 1}\n"
+      "A/B/Disc 1/02 y.mp3: {title: Y, tracknumber: 2, discnumber: 0}\n"
+  ))
+  answer("2")
+  checks.run_check(Namespace(queue=queue))
+  out = capsys.readouterr().out
+  assert "entries disagree on discnumber" in out
+  assert "disc number is 0" in out

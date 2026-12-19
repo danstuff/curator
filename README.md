@@ -9,9 +9,10 @@ series. Titles come from online lookups; filenames are used to find
 each file's match:
 
 - **Songs:** the leading track number and the title after it.
-  Songs in `Disc N` folders are numbered per disc; other albums
-  across the whole album, even if filenames number them per disc
-  (`1-01 Song`, or numbers that restart).
+  Songs in `Disc N` folders are numbered per disc and get a
+  `discnumber`; other albums are numbered across the whole album, even
+  if filenames number them per disc (`1-01 Song`, or numbers that
+  restart).
 - **Episodes:** the "S02E07"-style number and the title after it.
 - **Movies:** the title and its "(2001)"-style year.
 
@@ -97,7 +98,7 @@ Options:
 
 | Option | Description | Default |
 |---|---|---|
-| `--fields FIELDS` | Only check these comma-separated fields: `album`, `artist`, `genre`, `title`, `tracknumber`, `show`, `season`, `episode`, `series`, `year`. Skips art and subtitle downloads. | all fields |
+| `--fields FIELDS` | Only check these comma-separated fields: `album`, `artist`, `discnumber`, `genre`, `title`, `tracknumber`, `show`, `season`, `episode`, `series`, `year`. Skips art and subtitle downloads. | all fields |
 | `--only PATH` | Only scan this folder inside root, relative to root or as a path. Every file in it is queued, even if already correct. | whole library |
 | `--art` | Download missing album art to an `album.jpg` for each album. Needs `CURATOR_MUSICBRAINZ_CONTACT`. | off |
 | `--subs [LANG]` | Download missing subtitles in LANG as OpenSubtitles codes it, e.g. `fr` or `pt-BR`. Needs `CURATOR_OPENSUBTITLES_API_KEY`. | off; `en` if no LANG |
@@ -111,18 +112,21 @@ check re-runs), skip it, or always skip it (marks the line `# OK`).
 All types:
 
 - A field is null (couldn't be determined) or blank.
-- A number field (track, season, episode, year) isn't an integer.
+- A number field (track, disc, season, episode, year) isn't an
+  integer.
 - Two files in a group were given the same title.
 - The filename matches neither the new title nor the new number (or
-  year, for movies).
+  year, for movies). A song's filename number may count per disc or
+  across the album.
 
 Songs (grouped by folder, so each "Disc N" folder on its own):
 
 - Only some songs got a new track number, or the numbers skip some.
 - Two songs share a track number, or disagree on the total ("3/12").
-- A track number is 0, or higher than the number of songs queued.
+- A track or disc number is 0, or a track number is higher than the
+  number of songs queued.
 - The title starts with its own number (e.g. "19 - 2000" at track 19).
-- Songs disagree on album or genre.
+- Songs disagree on album, genre or disc number.
 - The artist doesn't start with the artist folder's name (featured
   artists are fine).
 - The title nearly matches the artist.

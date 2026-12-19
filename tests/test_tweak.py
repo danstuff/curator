@@ -164,3 +164,11 @@ def test_tweak_reopens_until_valid(tmp_path, monkeypatch, answer):
   assert len(opened) == 2
   assert read_song_tags(song)["title"] == "Fixed"
   assert not opened[0].exists()
+
+
+@needs_ffmpeg
+def test_tweak_shows_discnumber_only_in_disc_folders(tmp_path):
+  flat = make_audio(tmp_path / "A" / "Album" / "01 x.mp3")
+  disc = make_audio(tmp_path / "A" / "Set" / "Disc 2" / "01 x.mp3")
+  assert "discnumber" not in tweak.read_current(flat)[1]
+  assert tweak.read_current(disc)[1]["discnumber"] is None

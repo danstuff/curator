@@ -1,7 +1,7 @@
 """The `check` step's checks for songs, episodes and movies."""
 
 from datetime import date
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 
 from common import check as chk
@@ -10,8 +10,9 @@ from common.text import leading_int
 
 from .kinds import EPISODE, MOVIE, SONG, entry_type
 from .music import (
-    album_artist, featured_artists, normalize_track,
-    strip_filename_track_prefix, track_number_from_filename,
+    DISC_FIELD, AlbumLayout, album_artist, album_layout, featured_artists,
+    filename_tracks, normalize_track, strip_filename_track_prefix,
+    track_number_from_filename,
 )
 from .video import (
     episode_from_name, season_episode_from_name, strip_episode_number,
@@ -27,6 +28,7 @@ FUTURE_YEARS_ALLOWED = 2
 # ---------------------------------------------------------------------------
 
 TRACK_NUMBER = ("tracknumber", "track number")
+DISC_NUMBER = (DISC_FIELD, "disc number")
 
 
 def parse_track_total(raw):
@@ -67,6 +69,7 @@ def check_album(lines, stats, album_dir, group):
   # check_artist_matches_folder covers the main artist.
   chk.check_inconsistent(lines, stats, album_dir, group, "album")
   chk.check_inconsistent(lines, stats, album_dir, group, "genre")
+  chk.check_inconsistent(lines, stats, album_dir, group, DISC_FIELD)
 
 
 def artist_folder(root, file):
@@ -90,6 +93,30 @@ def check_artist_matches_folder(lines, stats, file, fields, folder):
   chk.warn_field(lines, stats, message, file, "artist")
 
 
+@cache
+def folder_layout(folder):
+  """album_layout(folder), read once per check."""
+  return album_layout(folder)
+
+
+def song_layout(root, file):
+  """The AlbumLayout of `file`'s folder, or a bare one if the scanned
+  `root` is unknown or gone."""
+  folder = Path(root or "") / Path(file).parent
+  if root and folder.is_dir():
+    return folder_layout(folder)
+  return AlbumLayout(folder.name, 0)
+
+
+def filename_has_track(root, file, fields):
+  """True if `file`'s filename gives its tracknumber, read as per
+  disc or as across the album."""
+  track = normalize_track(fields.get("tracknumber"))
+  return track is not None and track in filename_tracks(
+      song_layout(root, file), Path(file).stem,
+  )
+
+
 def check_song(root, lines, stats, file, fields, group):
   """Per-song checks. Titles aren't checked against the album:
   eponymous songs are common."""
@@ -101,10 +128,13 @@ def check_song(root, lines, stats, file, fields, group):
   chk.check_is_int(lines, stats, file, fields, *TRACK_NUMBER)
   chk.check_in_range(lines, stats, file, fields, group, *TRACK_NUMBER)
   chk.check_nonzero(lines, stats, file, fields, *TRACK_NUMBER)
-  chk.check_filename_match(
-      lines, stats, file, fields, *TRACK_NUMBER,
-      track_number_from_filename, strip_filename_track_prefix,
-  )
+  chk.check_is_int(lines, stats, file, fields, *DISC_NUMBER)
+  chk.check_nonzero(lines, stats, file, fields, *DISC_NUMBER)
+  if not filename_has_track(root, file, fields):
+    chk.check_filename_match(
+        lines, stats, file, fields, *TRACK_NUMBER,
+        track_number_from_filename, strip_filename_track_prefix,
+    )
   chk.check_title_number_prefix(
       lines, stats, file, fields, "tracknumber",
       track_number_from_filename,

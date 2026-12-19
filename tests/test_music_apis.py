@@ -387,9 +387,10 @@ def test_scan_keeps_disc_folders_numbered_per_disc(fake_mb,
   # One MusicBrainz medium holds both discs' songs.
   assert fake_mb.searches == [("Artist A", "Album")]
   assert entries[first]["tracknumber"] == 1
+  assert entries[first]["discnumber"] == 1
   assert entries[second] == {
       "type": "song", "album": "Album", "artist": "Artist A, Guest",
-      "genre": "Hip Hop",
+      "discnumber": 2, "genre": "Hip Hop",
       "title": "Second Song", "tracknumber": 1,
   }
   capsys.readouterr()

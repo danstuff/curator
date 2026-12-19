@@ -12,8 +12,8 @@ from conftest import cli_args, make_audio, needs_ffmpeg, write_queue
 pytestmark = needs_ffmpeg
 
 TAGS = {
-    "album": "Album", "artist": "Artist A, Guest", "genre": "Hip Hop",
-    "title": "Song", "tracknumber": "3",
+    "album": "Album", "artist": "Artist A, Guest", "discnumber": "2",
+    "genre": "Hip Hop", "title": "Song", "tracknumber": "3",
 }
 
 
@@ -31,8 +31,8 @@ def test_tag_round_trip(tmp_path, ext):
 def test_untagged_wav_reads_empty(tmp_path):
   path = make_audio(tmp_path / "song.wav")
   assert read_tags(path) == {
-      "album": None, "artist": None, "genre": None, "title": None,
-      "tracknumber": None,
+      "album": None, "artist": None, "discnumber": None, "genre": None,
+      "title": None, "tracknumber": None,
   }
 
 
@@ -62,8 +62,8 @@ def test_apply_writes_tags_and_art(tmp_path):
   apply.run_apply(cli_args("apply", root, queue))
   tags = read_tags(root / "Artist A" / "Album" / "01 - one.mp3")
   assert tags == {
-      "album": "Album", "artist": "Artist A, Guest", "genre": "Rock",
-      "title": "One", "tracknumber": "1",
+      "album": "Album", "artist": "Artist A, Guest", "discnumber": None,
+      "genre": "Rock", "title": "One", "tracknumber": "1",
   }
   assert (root / "Artist A" / "Album" / "art.jpg").read_bytes() == \
       b"jpeg"

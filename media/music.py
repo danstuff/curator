@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import mutagen
-from mutagen.id3 import TALB, TCON, TIT2, TPE1, TRCK
+from mutagen.id3 import TALB, TCON, TIT2, TPE1, TPOS, TRCK
 
 from common.ffmpeg import replace_with, run_ffmpeg, temp_output_path
 from common.files import iter_dirs, iter_files
@@ -21,9 +21,12 @@ from common.ui import warn
 from .kinds import SONG, is_audio, with_type
 from .musicbrainz import album_songs, locate_song
 
-QUEUE_FIELDS = ("album", "artist", "genre", "title", "tracknumber")
+QUEUE_FIELDS = ("album", "artist", "discnumber", "genre", "title",
+                "tracknumber")
+# Only songs in "Disc N" folders get one.
+DISC_FIELD = "discnumber"
 # Queue fields scan takes from folder names alone, without MusicBrainz.
-FOLDER_FIELDS = {"album"}
+FOLDER_FIELDS = {"album", DISC_FIELD}
 
 
 # ---------------------------------------------------------------------------
@@ -31,8 +34,8 @@ FOLDER_FIELDS = {"album"}
 # ID3 frames.
 # ---------------------------------------------------------------------------
 
-WAV_FRAMES = {"album": TALB, "artist": TPE1, "genre": TCON, "title": TIT2,
-              "tracknumber": TRCK}
+WAV_FRAMES = {"album": TALB, "artist": TPE1, "discnumber": TPOS,
+              "genre": TCON, "title": TIT2, "tracknumber": TRCK}
 
 
 def load_song(path):
@@ -191,6 +194,14 @@ def disc_track_from_filename(stem):
   """(disc, track) for a "1-01 Song"-style stem, else None."""
   match = FILENAME_DISC_TRACK_RE.match(stem)
   return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def song_fields(album_dir):
+  """The QUEUE_FIELDS of songs in album_dir: discnumber only in a
+  "Disc N" folder, so albums not split into discs stay that way."""
+  if disc_number(album_dir) is not None:
+    return QUEUE_FIELDS
+  return tuple(key for key in QUEUE_FIELDS if key != DISC_FIELD)
 
 
 def album_folder(album_dir):
@@ -372,6 +383,23 @@ def track_tag(song_map, layout, pos):
   return track if track >= 1 else None
 
 
+def filename_tracks(layout, stem):
+  """Every tracknumber, in `layout`'s numbering, that `stem`'s number
+  could mean when read as per disc or as across the album."""
+  pair = disc_track_from_filename(stem)
+  if pair:
+    disc, track = pair
+    if layout.disc_folder is None and disc in layout.disc_offsets:
+      return {track, layout.disc_offsets[disc] + track}
+    return {track}
+  track = track_number_from_filename(stem)
+  if track is None:
+    return set()
+  if layout.disc_folder is None:
+    return {track}
+  return {track, track - layout.disc_offsets[layout.disc_folder]}
+
+
 def filename_track(layout, place):
   """The tracknumber a filename alone gives, or None: per disc in
   disc folders, else across the album."""
@@ -400,6 +428,13 @@ def queue_folder_album(updates, current, album_name):
   """Queue the folder-trusted album where the tag differs."""
   if (current.get("album") or "").strip() != album_name:
     updates["album"] = album_name
+
+
+def queue_folder_disc(updates, current, disc):
+  """Queue a "Disc N" folder's N where the tag differs ("2/3" keeps
+  its total)."""
+  if disc is not None and normalize_track(current.get(DISC_FIELD)) != disc:
+    updates[DISC_FIELD] = str(disc)
 
 
 def full_artist(artist_name, credited):
@@ -458,8 +493,9 @@ def queue_song_match(updates, current, path, song_map, layout, place):
 
 
 def coerce_queue_field(key, value):
-  """Store a plain tracknumber as an int (keep "3/12" as-is)."""
-  if key == "tracknumber" and str(value).strip().isdigit():
+  """Store a plain track or disc number as an int (keep "3/12"
+  as-is)."""
+  if key in ("tracknumber", DISC_FIELD) and str(value).strip().isdigit():
     return int(value)
   return value
 
@@ -477,10 +513,11 @@ def compute_scan_change(root, path, args, cache):
   layout = cache[path.parent]
   place = place_song(layout, path.stem)
 
-  keys = scan_fields(QUEUE_FIELDS, args)
+  keys = scan_fields(song_fields(path.parent), args)
   file = str(path.relative_to(root))
   updates = {}
   queue_folder_album(updates, current, layout.name)
+  queue_folder_disc(updates, current, layout.disc_folder)
   if set(keys) <= FOLDER_FIELDS:
     # Nothing to look up on MusicBrainz.
     updates = restrict_updates(updates, keys)

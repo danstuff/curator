@@ -23,7 +23,7 @@ from .kinds import (
 )
 from .library import iter_media_files
 from .music import QUEUE_FIELDS as SONG_FIELDS
-from .music import coerce_queue_field, read_song_tags
+from .music import coerce_queue_field, read_song_tags, song_fields
 from .video import VIDEO_FIELDS, read_tags, season_episode_from_name
 
 # Times the editor reopens on a file that won't parse.
@@ -55,7 +55,7 @@ def read_current(path):
   if is_audio(path):
     tags = read_song_tags(path)
     fields, _previous = build_queue_fields(
-        tags, {}, SONG_FIELDS, coerce_queue_field,
+        tags, {}, song_fields(path.parent), coerce_queue_field,
     )
     return SONG, fields
   tags = read_tags(path)
