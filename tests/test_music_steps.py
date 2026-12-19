@@ -4,12 +4,18 @@ from argparse import Namespace
 
 import pytest
 
+from common.ffmpeg import audio_sample_rate
 from media import apply, checks, music, rename, transcode
 from media.art import ART_DIR
 
 from conftest import cli_args, make_audio, needs_ffmpeg, write_queue
 
 pytestmark = needs_ffmpeg
+
+# Long enough for loudnorm to measure integrated loudness.
+LOUDNORM_SECS = 3
+# LUFS a normalized song may miss its target by.
+LOUDNESS_TOLERANCE = 0.5
 
 TAGS = {
     "album": "Album", "artist": "Artist A, Guest", "discnumber": "2",
@@ -135,12 +141,31 @@ def test_convert_same_format_is_noop(tmp_path, capsys):
 
 def test_normalize_keeps_tags(tmp_path, capsys):
   root = tmp_path / "root"
-  song = make_audio(root / "Artist A" / "Album" / "song.mp3")
+  song = make_audio(root / "Artist A" / "Album" / "song.mp3",
+                    duration=LOUDNORM_SECS)
   music.set_tags(music.load_song(song), TAGS)
   transcode.run_normalize(Namespace(root=str(root), lufs=-16.0, dry_run=False,
                               subfolder=None))
   assert "1 song(s) normalized, 0 error(s)" in capsys.readouterr().out
   assert read_tags(song) == TAGS
+
+
+def test_normalize_reaches_target_at_original_rate(tmp_path):
+  song = make_audio(tmp_path / "song.flac", duration=LOUDNORM_SECS)
+  transcode.normalize_song(song, -16.0)
+  measured = transcode.measure_loudness(song, -16.0)
+  assert abs(float(measured["input_i"]) + 16.0) < LOUDNESS_TOLERANCE
+  assert audio_sample_rate(song) == 44100
+
+
+def test_normalize_fails_on_songs_too_short_to_measure(tmp_path, capsys):
+  root = tmp_path / "root"
+  make_audio(root / "A" / "B" / "blip.flac")
+  transcode.run_normalize(Namespace(root=str(root), lufs=-16.0,
+                                    dry_run=False, subfolder=None))
+  captured = capsys.readouterr()
+  assert "too short or quiet" in captured.err
+  assert "0 song(s) normalized, 1 error(s)" in captured.out
 
 
 def test_check_track_totals(tmp_path, answer, capsys):

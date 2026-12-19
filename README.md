@@ -175,7 +175,9 @@ A `.curignore` file in a library's root works like a `.gitignore`
   `Disc 2`, etc. Unfinished rips wait in `<root>/.inprogress` and resume
   when the disc is reinserted. Logs go to `tmp/rip.log` and `tmp/rip/`.
 - `normalize <root>`: even out the loudness of all audio files, to
-  -16 LUFS by default (`--lufs` to change).
+  -16 LUFS by default (`--lufs` to change). Each song is measured, then
+  given one fixed gain (two-pass loudnorm), keeping its dynamics and
+  sample rate. Songs too short or quiet to measure are left alone.
 - `convert <root> <from> <to>`: re-encode audio or remux video from
   `<from>` format to `<to>`, keeping tags. Examples:
   - `convert . wma mp3`

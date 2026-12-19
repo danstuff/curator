@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from media import checks, music
+from media import checks, music, transcode
 
 from conftest import write_queue
 
@@ -148,3 +148,33 @@ def test_check_disc_numbers(tmp_path, answer, capsys):
   out = capsys.readouterr().out
   assert "entries disagree on discnumber" in out
   assert "disc number is 0" in out
+
+
+LOUDNORM_STDERR = """size=N/A time=00:00:03.00 bitrate=N/A
+[Parsed_loudnorm_0 @ 0x1]
+{
+\t"input_i" : "-21.75",
+\t"input_tp" : "-18.06",
+\t"input_lra" : "0.00",
+\t"input_thresh" : "-31.75",
+\t"target_offset" : "-0.05"
+}
+"""
+
+
+def test_loudnorm_second_pass_uses_first_pass_measurements():
+  measured = transcode.parse_loudnorm_json(LOUDNORM_STDERR)
+  assert transcode.loudnorm_filter(-16.0, measured) == (
+      "loudnorm=I=-16.0:TP=-1.5:LRA=11:measured_I=-21.75:"
+      "measured_TP=-18.06:measured_LRA=0.00:measured_thresh=-31.75:"
+      "offset=-0.05:linear=true"
+  )
+
+
+def test_loudnorm_rejects_unmeasurable_songs():
+  with pytest.raises(RuntimeError, match="no measurements"):
+    transcode.parse_loudnorm_json("ffmpeg said nothing useful")
+  measured = transcode.parse_loudnorm_json(
+      LOUDNORM_STDERR.replace('"-21.75"', '"-inf"'))
+  with pytest.raises(RuntimeError, match="too short or quiet"):
+    transcode.loudnorm_filter(-16.0, measured)

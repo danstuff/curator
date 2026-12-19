@@ -43,6 +43,14 @@ def ffprobe_json(path):
   return json.loads(result.stdout)
 
 
+def audio_sample_rate(path):
+  """The sample rate (Hz) of `path`'s first audio stream."""
+  for stream in ffprobe_json(path).get("streams", []):
+    if stream.get("codec_type") == "audio":
+      return int(stream["sample_rate"])
+  raise RuntimeError(f"no audio stream in {path}")
+
+
 def temp_output_path(path, suffix=None):
   """Hidden sibling of `path` for ffmpeg to write to."""
   return path.with_name(f".{path.stem}.curator-tmp{suffix or path.suffix}")

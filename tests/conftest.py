@@ -89,13 +89,13 @@ def make_video(path, *metadata):
   return path
 
 
-def make_audio(path, *metadata):
+def make_audio(path, *metadata, duration=0.2):
   """A short sine-wave audio file at `path`."""
   path.parent.mkdir(parents=True, exist_ok=True)
   subprocess.run(
       [
           "ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi",
-          "-i", "sine=duration=0.2", *metadata, str(path),
+          "-i", f"sine=duration={duration}", *metadata, str(path),
       ],
       check=True,
   )

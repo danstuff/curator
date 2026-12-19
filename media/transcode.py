@@ -1,9 +1,12 @@
 """The `convert` and `normalize` steps: re-encode audio or remux video
 with ffmpeg, keeping tags."""
 
+import json
+import math
+import subprocess
 from pathlib import Path
 
-from common.ffmpeg import require_ffmpeg
+from common.ffmpeg import audio_sample_rate, require_ffmpeg
 from common.files import resolve_subfolder, with_extension
 from common.steps import convert_extensions, process_each
 from common.ui import warn
@@ -18,6 +21,12 @@ DEFAULT_LUFS = -16.0
 # loudnorm's true peak (dBTP) and loudness range (LU) targets.
 TRUE_PEAK = -1.5
 LOUDNESS_RANGE = 11
+# loudnorm's second-pass options, from its first pass's JSON keys.
+MEASURED_OPTIONS = {
+    "measured_I": "input_i", "measured_TP": "input_tp",
+    "measured_LRA": "input_lra", "measured_thresh": "input_thresh",
+    "offset": "target_offset",
+}
 
 
 def remux_video(path, to_ext):
@@ -67,17 +76,66 @@ def run_convert(args):
   )
 
 
+def loudnorm_targets(lufs):
+  return f"I={lufs}:TP={TRUE_PEAK}:LRA={LOUDNESS_RANGE}"
+
+
+def parse_loudnorm_json(stderr):
+  """The measurements loudnorm's print_format=json leaves at the end
+  of ffmpeg's `stderr`."""
+  start, end = stderr.rfind("{"), stderr.rfind("}")
+  if start < 0 or end < start:
+    raise RuntimeError("loudnorm printed no measurements")
+  return json.loads(stderr[start:end + 1])
+
+
+def measure_loudness(path, lufs):
+  """loudnorm's first pass over `path`: its measurements, as a dict."""
+  cmd = [
+      "ffmpeg", "-hide_banner", "-nostats", "-i", str(path),
+      "-af", f"loudnorm={loudnorm_targets(lufs)}:print_format=json",
+      "-f", "null", "-",
+  ]
+  result = subprocess.run(cmd, capture_output=True, text=True)
+  if result.returncode != 0:
+    lines = result.stderr.strip().splitlines()
+    raise RuntimeError(
+        f"ffmpeg failed: {lines[-1] if lines else 'unknown'}")
+  return parse_loudnorm_json(result.stderr)
+
+
+def loudnorm_filter(lufs, measured):
+  """loudnorm's second pass: one linear gain from the first pass's
+  `measured` values. (loudnorm still goes dynamic where that gain
+  would push peaks past TRUE_PEAK.)"""
+  values = {
+      option: measured[key] for option, key in MEASURED_OPTIONS.items()
+  }
+  if not all(math.isfinite(float(v)) for v in values.values()):
+    raise RuntimeError("too short or quiet to measure its loudness")
+  options = ":".join(f"{option}={v}" for option, v in values.items())
+  return f"loudnorm={loudnorm_targets(lufs)}:{options}:linear=true"
+
+
+def normalize_song(path, lufs):
+  """Bring `path` to `lufs` in two loudnorm passes. loudnorm outputs
+  192 kHz, so the song is resampled back to its own rate."""
+  measured = measure_loudness(path, lufs)
+  filter_arg = (
+      f"{loudnorm_filter(lufs, measured)},"
+      f"aresample={audio_sample_rate(path)}"
+  )
+  reencode(path, filter_arg=filter_arg)
+
+
 def run_normalize(args):
-  """Normalize every song's loudness with ffmpeg's loudnorm."""
+  """Normalize every song's loudness with two-pass ffmpeg loudnorm."""
   if not require_ffmpeg("normalize loudness"):
     return
-  filter_arg = (
-      f"loudnorm=I={args.lufs}:TP={TRUE_PEAK}:LRA={LOUDNESS_RANGE}"
-  )
   root = Path(args.root)
   subfolder = resolve_subfolder(root, args.subfolder)
   process_each(
       iter_media_files(root, subfolder, is_audio), str,
-      lambda path: reencode(path, filter_arg=filter_arg),
+      lambda path: normalize_song(path, args.lufs),
       "normalize", "song", args.dry_run,
   )
