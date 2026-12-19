@@ -9,6 +9,9 @@ series. Titles come from online lookups; filenames are used to find
 each file's match:
 
 - **Songs:** the leading track number and the title after it.
+  Songs in `Disc N` folders are numbered per disc; other albums
+  across the whole album, even if filenames number them per disc
+  (`1-01 Song`, or numbers that restart).
 - **Episodes:** the "S02E07"-style number and the title after it.
 - **Movies:** the title and its "(2001)"-style year.
 
@@ -113,7 +116,7 @@ All types:
 - The filename matches neither the new title nor the new number (or
   year, for movies).
 
-Songs (grouped by album, merging its "Disc N" folders):
+Songs (grouped by folder, so each "Disc N" folder on its own):
 
 - Only some songs got a new track number, or the numbers skip some.
 - Two songs share a track number, or disagree on the total ("3/12").

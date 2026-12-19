@@ -32,7 +32,7 @@ from .kinds import EPISODE, MOVIE, SONG, is_audio, is_video, with_type
 from .library import AUDIO, folder_media, iter_media_folders
 from .lookups import match_episode, match_movie, show_episodes
 from .music import QUEUE_FIELDS as SONG_FIELDS
-from .music import album_group_key, compute_scan_change
+from .music import compute_scan_change
 from .lookups import TMDB_KEY_ENV
 from .musicbrainz import CONTACT_ENV, configure_musicbrainz
 from .subtitles import SUBTITLES_DIR, queue_subtitles, subtitle_setup
@@ -243,7 +243,7 @@ def scan_album(folder, files, state):
                                         state.cache), path,
       ) for path in songs
   ]
-  return [(album_group_key(songs[0].relative_to(state.root)), entries)]
+  return [(folder, entries)]
 
 
 def wants_videos(args):
@@ -295,7 +295,7 @@ def folder_kind(groups):
 def iter_groups(state, subfolder=None):
   """Each queue group under state.root (or `subfolder`), with a
   FolderDone once all of a folder's groups are out. Adjacent groups
-  with the same key (the discs of an album) are merged."""
+  with the same key are merged."""
   key, merged, done = object(), [], []
   for folder, files in iter_media_folders(state.root, subfolder):
     groups = scan_folder(folder, files, state)

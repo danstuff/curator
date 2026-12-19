@@ -2,6 +2,8 @@
 one album folder (artist/album/song.ext)."""
 
 import re
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import mutagen
@@ -11,7 +13,8 @@ from common.ffmpeg import replace_with, run_ffmpeg, temp_output_path
 from common.files import iter_dirs, iter_files
 from common.queue import build_queue_fields, restrict_updates, scan_fields
 from common.text import (
-    leading_int, render_filename as render_template, should_replace,
+    best_fuzzy_match, leading_int, render_filename as render_template,
+    should_replace,
 )
 from common.ui import warn
 
@@ -163,19 +166,31 @@ def render_filename(template, path, tags):
   })
 
 # ---------------------------------------------------------------------------
-# Multi-disc albums: "Album/Disc 1", "Album/Disc 2", ... subfolders are
-# one album, "Album". Filenames number songs per disc; the queue numbers
-# them across the whole album.
+# Multi-disc albums. "Album/Disc 1", "Album/Disc 2", ... subfolders are
+# one album, "Album", whose songs keep their per-disc numbers. A flat
+# album folder is numbered across the album, though its filenames may
+# number songs per disc: "1-01 Song", or plain numbers that restart.
 # ---------------------------------------------------------------------------
 
 DISC_FOLDER = "Disc {}"
 DISC_FOLDER_RE = re.compile(r"^disc\s*(\d+)$", re.IGNORECASE)
+# "1-01 Song", "CD2.03 Song": a disc number, then a two-digit track.
+FILENAME_DISC_TRACK_RE = re.compile(
+    r"^\s*(?:(?:cd|dis[ck])\s*)?0*(\d{1,2})[-.](\d{2})\b[\s_.-]*",
+    re.IGNORECASE,
+)
 
 
 def disc_number(folder):
   """2 for a "Disc 2" folder, else None."""
   match = DISC_FOLDER_RE.match(Path(folder).name.strip())
   return int(match.group(1)) if match else None
+
+
+def disc_track_from_filename(stem):
+  """(disc, track) for a "1-01 Song"-style stem, else None."""
+  match = FILENAME_DISC_TRACK_RE.match(stem)
+  return (int(match.group(1)), int(match.group(2))) if match else None
 
 
 def album_folder(album_dir):
@@ -200,51 +215,185 @@ def sibling_discs(album_dir):
   }
 
 
-def album_identity(album_dir):
-  """(album name, track offset) for album_dir. A disc of a
-  multi-disc album is named for the whole album, and its songs come
-  after every audio file on the earlier discs."""
-  discs = sibling_discs(album_dir)
-  if not discs:
-    return album_dir.name, 0
-  disc = disc_number(album_dir)
-  offset = sum(
-      count_audio_files(disc_dir)
-      for number, disc_dir in discs.items() if number < disc
-  )
-  return album_dir.parent.name, offset
-
-
 def count_audio_files(album_dir):
   return sum(1 for f in iter_files(album_dir) if is_audio(f))
 
 
-def album_song_count(album_dir):
-  """Audio files in album_dir's whole album, every disc included."""
-  discs = sibling_discs(album_dir) or {1: album_dir}
-  return sum(count_audio_files(d) for d in discs.values())
+def audio_stems(album_dir):
+  return [f.stem for f in iter_files(album_dir) if is_audio(f)]
 
 
-def album_group_key(file):
-  """The album a queued `file` belongs to, merging disc folders."""
-  return album_folder(Path(file).parent)
+def cumulative_offsets(counts):
+  """{disc: songs on earlier discs} from {disc: song count}."""
+  offsets, total = {}, 0
+  for disc in sorted(counts):
+    offsets[disc] = total
+    total += counts[disc]
+  return offsets
 
 
-def is_later_disc(file):
-  """True for files in disc folders numbered over 1."""
-  return (disc_number(Path(file).parent) or 0) > 1
+@dataclass(frozen=True)
+class AlbumLayout:
+  """How one album folder lays out and numbers its songs."""
+  name: str
+  # Audio files in the whole album, every disc included.
+  song_count: int
+  # {disc: audio files on the album's earlier discs}; {} for one disc.
+  disc_offsets: dict = field(default_factory=dict)
+  # A "Disc N" folder's N: its songs keep per-disc numbers.
+  disc_folder: int | None = None
+  # A disc folder whose filenames number songs across the album.
+  album_numbered: bool = False
+  # A flat folder whose filenames all start "1-01"-style.
+  disc_prefixed: bool = False
+  # A flat folder whose filename numbers repeat, restarting per disc.
+  repeated_numbers: bool = False
+
+
+def disc_folder_layout(album_dir, discs):
+  """The layout of a "Disc N" folder of the album with `discs`."""
+  counts = {number: count_audio_files(d) for number, d in discs.items()}
+  offsets = cumulative_offsets(counts)
+  disc = disc_number(album_dir)
+  tracks = [
+      track for track in map(track_number_from_filename,
+                             audio_stems(album_dir))
+      if track is not None
+  ]
+  return AlbumLayout(
+      album_dir.parent.name, sum(counts.values()), offsets, disc,
+      album_numbered=bool(tracks) and min(tracks) > offsets[disc] > 0,
+  )
+
+
+def flat_layout(album_dir):
+  """The layout of an album folder without disc folders."""
+  stems = audio_stems(album_dir)
+  pairs = [disc_track_from_filename(stem) for stem in stems]
+  if stems and all(pairs):
+    counts = Counter(disc for disc, _track in pairs)
+    return AlbumLayout(album_dir.name, len(stems),
+                       cumulative_offsets(counts), disc_prefixed=True)
+  tracks = [
+      track for track in map(track_number_from_filename, stems)
+      if track is not None
+  ]
+  return AlbumLayout(album_dir.name, len(stems),
+                     repeated_numbers=len(tracks) != len(set(tracks)))
+
+
+def album_layout(album_dir):
+  """album_dir's AlbumLayout. A disc folder is named for the whole
+  album."""
+  album_dir = Path(album_dir)
+  discs = sibling_discs(album_dir)
+  if discs:
+    return disc_folder_layout(album_dir, discs)
+  return flat_layout(album_dir)
+
+
+@dataclass(frozen=True)
+class SongPlace:
+  """Where a song's filename puts it in its album."""
+  title: str
+  # Relative to `disc` if that's known, else to the album.
+  track: int | None
+  disc: int | None = None
+
+
+def place_song(layout, stem):
+  """The SongPlace a filename `stem` in `layout` gives."""
+  if layout.disc_prefixed:
+    disc, track = disc_track_from_filename(stem)
+    title = FILENAME_DISC_TRACK_RE.sub("", stem, count=1).strip()
+    return SongPlace(title, track, disc)
+  track = track_number_from_filename(stem)
+  title = strip_filename_track_prefix(stem).strip()
+  if layout.disc_folder is None:
+    return SongPlace(title, track)
+  if layout.album_numbered and track is not None:
+    track -= layout.disc_offsets[layout.disc_folder]
+  return SongPlace(title, track, layout.disc_folder)
+
+
+def media_starts(song_map):
+  """{disc: songs on MusicBrainz's earlier media} for `song_map`."""
+  return {
+      song["disc"]: pos - song["disc_position"]
+      for pos, song in song_map.items()
+  }
+
+
+def media_line_up(song_map, layout):
+  """True if MusicBrainz's media are the folder's discs."""
+  return set(media_starts(song_map)) == set(layout.disc_offsets)
+
+
+def disc_start(song_map, layout, disc):
+  """Songs before `disc`: MusicBrainz's count when its media line up
+  with the album's discs (so missing files don't shift later discs),
+  else the album's own files."""
+  if media_line_up(song_map, layout):
+    return media_starts(song_map)[disc]
+  return layout.disc_offsets[disc]
+
+
+def same_numbered_title(song_map, place):
+  """The song closest to place's title among those numbered
+  place.track on their medium, or None."""
+  titles = {
+      pos: song["title"] for pos, song in song_map.items()
+      if song["disc_position"] == place.track
+  }
+  return best_fuzzy_match(titles, place.title)
+
+
+def album_position(song_map, layout, place):
+  """`place` as a song_map (album-relative) position, or None."""
+  if place.track is None:
+    return None
+  if place.disc is not None:
+    return disc_start(song_map, layout, place.disc) + place.track
+  if layout.repeated_numbers:
+    return same_numbered_title(song_map, place)
+  return place.track
+
+
+def track_tag(song_map, layout, pos):
+  """The tracknumber for song_map's `pos`: album-relative, or in a
+  disc folder relative to its disc. None if `pos` is on another of
+  the album's discs."""
+  if layout.disc_folder is None:
+    return pos
+  if media_line_up(song_map, layout) \
+          and song_map[pos]["disc"] != layout.disc_folder:
+    return None
+  track = pos - disc_start(song_map, layout, layout.disc_folder)
+  return track if track >= 1 else None
+
+
+def filename_track(layout, place):
+  """The tracknumber a filename alone gives, or None: per disc in
+  disc folders, else across the album."""
+  if place.track is None or layout.disc_folder is not None:
+    return place.track
+  if place.disc is not None:
+    return layout.disc_offsets[place.disc] + place.track
+  return None if layout.repeated_numbers else place.track
 
 
 # ---------------------------------------------------------------------------
 # scan
 # ---------------------------------------------------------------------------
 
-def apply_song_match(updates, current, pos, match):
-  """Queue MusicBrainz's title/number where they differ."""
+def apply_song_match(updates, current, track, match):
+  """Queue MusicBrainz's title and the `track` number (if known)
+  where they differ."""
   if should_replace(match["title"], current.get("title")):
     updates["title"] = match["title"]
-  if normalize_track(current.get("tracknumber")) != pos:
-    updates["tracknumber"] = str(pos)
+  if track is not None and normalize_track(current.get("tracknumber")) \
+          != track:
+    updates["tracknumber"] = str(track)
 
 
 def queue_folder_album(updates, current, album_name):
@@ -284,11 +433,28 @@ def queue_artist(updates, current, artist_name, credited):
     updates["artist"] = wanted
 
 
-def queue_filename_track(updates, current, filename_track):
+def queue_filename_track(updates, current, track):
   """Last resort: the track number from the filename."""
-  if "tracknumber" not in updates and filename_track is not None \
-          and normalize_track(current.get("tracknumber")) != filename_track:
-    updates["tracknumber"] = str(filename_track)
+  if "tracknumber" not in updates and track is not None \
+          and normalize_track(current.get("tracknumber")) != track:
+    updates["tracknumber"] = str(track)
+
+
+def queue_song_match(updates, current, path, song_map, layout, place):
+  """Queue MusicBrainz's title and number for the song at `path`.
+  Returns its song_map position, or None (warned) if unmatched."""
+  pos = locate_song(song_map, album_position(song_map, layout, place),
+                    place.title)
+  if pos is None:
+    warn(f"No MusicBrainz match found for {path} -- queuing its "
+         f"existing tags.")
+    return None
+  track = track_tag(song_map, layout, pos)
+  if track is None:
+    warn(f"{path} matches a song on another disc on MusicBrainz -- "
+         f"not renumbering it.")
+  apply_song_match(updates, current, track, song_map[pos])
+  return pos
 
 
 def coerce_queue_field(key, value):
@@ -307,19 +473,14 @@ def compute_scan_change(root, path, args, cache):
   current = read_song_tags(path)
   artist_name = album_artist(path.parent)
   if path.parent not in cache:
-    cache[path.parent] = (
-        *album_identity(path.parent), album_song_count(path.parent),
-    )
-  album_name, track_offset, song_count = cache[path.parent]
-  filename_track = track_number_from_filename(path.stem)
-  if filename_track is not None:
-    filename_track += track_offset
-  filename_title = strip_filename_track_prefix(path.stem).strip()
+    cache[path.parent] = album_layout(path.parent)
+  layout = cache[path.parent]
+  place = place_song(layout, path.stem)
 
   keys = scan_fields(QUEUE_FIELDS, args)
   file = str(path.relative_to(root))
   updates = {}
-  queue_folder_album(updates, current, album_name)
+  queue_folder_album(updates, current, layout.name)
   if set(keys) <= FOLDER_FIELDS:
     # Nothing to look up on MusicBrainz.
     updates = restrict_updates(updates, keys)
@@ -328,19 +489,14 @@ def compute_scan_change(root, path, args, cache):
     )
     return file, with_type(SONG, fields), previous, bool(updates)
   song_map = album_songs(
-      artist_name, album_name, args, cache, song_count,
+      artist_name, layout.name, args, cache, layout.song_count,
   ) or {}
-  pos = locate_song(song_map, filename_track, filename_title)
-  if pos is None:
-    warn(f"No MusicBrainz match found for {path} -- queuing its "
-         f"existing tags.")
-  else:
-    apply_song_match(updates, current, pos, song_map[pos])
+  pos = queue_song_match(updates, current, path, song_map, layout, place)
   credited = song_map[pos]["artists"] if pos is not None else None
   queue_artist(updates, current, artist_name, credited)
   if pos is not None:
     queue_genre(updates, current, song_map[pos].get("genre"))
-  queue_filename_track(updates, current, filename_track)
+  queue_filename_track(updates, current, filename_track(layout, place))
   updates = restrict_updates(updates, keys)
   # Unmatched files are always queued, so check flags their nulls.
   changed = bool(updates) or pos is None

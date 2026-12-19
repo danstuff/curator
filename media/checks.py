@@ -10,9 +10,8 @@ from common.text import leading_int
 
 from .kinds import EPISODE, MOVIE, SONG, entry_type
 from .music import (
-    album_artist, album_group_key, featured_artists, is_later_disc,
-    normalize_track, strip_filename_track_prefix,
-    track_number_from_filename,
+    album_artist, featured_artists, normalize_track,
+    strip_filename_track_prefix, track_number_from_filename,
 )
 from .video import (
     episode_from_name, season_episode_from_name, strip_episode_number,
@@ -91,17 +90,6 @@ def check_artist_matches_folder(lines, stats, file, fields, folder):
   chk.warn_field(lines, stats, message, file, "artist")
 
 
-def filename_has_disc_track(lines, file):
-  """True if a later disc's filename carries its old, disc-relative
-  track number (from the "# was:" comment), which scan renumbered
-  across the album."""
-  if not is_later_disc(file):
-    return False
-  old = leading_int(chk.previous_field_value(lines, file, "tracknumber"))
-  return old is not None and track_number_from_filename(
-      Path(file).stem) == old
-
-
 def check_song(root, lines, stats, file, fields, group):
   """Per-song checks. Titles aren't checked against the album:
   eponymous songs are common."""
@@ -113,11 +101,10 @@ def check_song(root, lines, stats, file, fields, group):
   chk.check_is_int(lines, stats, file, fields, *TRACK_NUMBER)
   chk.check_in_range(lines, stats, file, fields, group, *TRACK_NUMBER)
   chk.check_nonzero(lines, stats, file, fields, *TRACK_NUMBER)
-  if not filename_has_disc_track(lines, file):
-    chk.check_filename_match(
-        lines, stats, file, fields, *TRACK_NUMBER,
-        track_number_from_filename, strip_filename_track_prefix,
-    )
+  chk.check_filename_match(
+      lines, stats, file, fields, *TRACK_NUMBER,
+      track_number_from_filename, strip_filename_track_prefix,
+  )
   chk.check_title_number_prefix(
       lines, stats, file, fields, "tracknumber",
       track_number_from_filename,
@@ -208,13 +195,6 @@ GROUP_CHECKS = {
 }
 
 
-def group_key(file, fields):
-  """Songs group by album, merging disc folders; videos by folder."""
-  if entry_type(file, fields) == SONG:
-    return album_group_key(file)
-  return chk.parent_dir(file)
-
-
 def check_group(lines, stats, group_dir, group):
   file, fields = group[0]
   GROUP_CHECKS[entry_type(file, fields)](lines, stats, group_dir, group)
@@ -234,6 +214,5 @@ def run_check(args):
   """Flag likely mistakes in the queue, asking how to resolve each.
   No network or root needed."""
   root = read_root_header(args.queue)
-  chk.run_check(
-      args.queue, check_group, partial(check_entry, root), group_key,
-  )
+  # Entries group by folder: "Disc N" folders number songs per disc.
+  chk.run_check(args.queue, check_group, partial(check_entry, root))

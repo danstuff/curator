@@ -164,13 +164,6 @@ def test_scan_library_root_is_an_album(tmp_path):
   assert load_queue(queue)["01 - One.mp3"]["artist"] == "Artist"
 
 
-def test_check_groups_by_type():
-  assert checks.group_key("A/B/Disc 2/x.mp3", {"type": "song"}) == \
-      Path("A/B")
-  assert checks.group_key("A/B/Disc 2/x.mkv", {"type": "episode"}) == \
-      Path("A/B/Disc 2")
-
-
 def test_artist_folder():
   assert checks.artist_folder("/lib/Artist", "Album/x.mp3") == "Artist"
   assert checks.artist_folder(None, "Album/x.mp3") == ""

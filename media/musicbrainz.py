@@ -153,10 +153,11 @@ def release_genre(release):
 
 def recognize_via_musicbrainz_text(artist_name, album_name,
                                    song_count=None):
-  """{position: {"title", "artists", "genre"}} for an album, or None.
-  Positions restart on each medium (disc, vinyl side), so each is
-  offset by the earlier media's track counts: with 5 tracks on side
-  A, B2 is position 7. "genre" is the album's, so every song shares
+  """{position: {"title", "artists", "genre", "disc",
+  "disc_position"}} for an album, or None. Positions restart on each
+  medium (disc, vinyl side), so each is offset by the earlier media's
+  track counts: with 5 tracks on side A, B2 is position 7, "disc" 2
+  and "disc_position" 2. "genre" is the album's, so every song shares
   it."""
   release_id = find_release_id(artist_name, album_name, song_count)
   if not release_id:
@@ -168,14 +169,18 @@ def recognize_via_musicbrainz_text(artist_name, album_name,
   genre = release_genre(full["release"])
   song_map = {}
   offset = 0
-  for medium in full["release"].get("medium-list", []):
+  media = full["release"].get("medium-list", [])
+  for disc, medium in enumerate(media, 1):
     tracks = medium.get("track-list", [])
     for track in tracks:
       recording = track["recording"]
-      song_map[offset + int(track["position"])] = {
+      disc_position = int(track["position"])
+      song_map[offset + disc_position] = {
           "title": recording["title"],
           "artists": credited_artists(recording),
           "genre": genre,
+          "disc": disc,
+          "disc_position": disc_position,
       }
     offset += len(tracks)
   return song_map or None

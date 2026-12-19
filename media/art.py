@@ -17,7 +17,7 @@ from common.files import iter_queued_files
 from common.http import TIMEOUT, USER_AGENT
 from common.ui import missing_package, note, report, warn
 
-from .music import album_artist, album_identity, album_song_count
+from .music import album_artist, album_layout
 from .musicbrainz import CONTACT_ENV, configure_musicbrainz, find_release_id
 
 ART_DIR = str(Path(DEFAULT_TMP_DIR) / "art")
@@ -106,9 +106,9 @@ def queue_album_art(root, art_dir, filename, contact, album_dirs):
     dest_dir = Path(art_dir) / album_dir.relative_to(root)
     if (album_dir / filename).exists() or (dest_dir / filename).exists():
       continue
-    album_name, _offset = album_identity(album_dir)
-    download_album_art(album_artist(album_dir), album_name, dest_dir,
-                       filename, album_song_count(album_dir))
+    layout = album_layout(album_dir)
+    download_album_art(album_artist(album_dir), layout.name, dest_dir,
+                       filename, layout.song_count)
 
 
 def apply_album_art(root, art_dir, dry_run=False):

@@ -163,21 +163,15 @@ def test_check_album_genres(tmp_path, answer, capsys):
   assert "entries disagree on genre" in capsys.readouterr().out
 
 
-def test_check_accepts_disc_relative_filename_numbers(tmp_path,
-                                                     answer, capsys):
+def test_check_numbers_disc_folders_separately(tmp_path, answer,
+                                              capsys):
   queue = write_queue(tmp_path / "q.yml", (
       "A/B/Disc 1/01 - one.mp3:\n  title: One\n  tracknumber: 1\n"
-      "A/B/Disc 2/01 - x.mp3:\n  title: Two\n"
-      "  tracknumber: 2  # was: 1  # OK\n"
-      "A/B/Disc 2/02 - y.mp3:\n  title: Three\n  tracknumber: 3\n"
+      "A/B/Disc 2/01 - two.mp3:\n  title: Two\n  tracknumber: 1\n"
   ))
   answer("2")
   checks.run_check(Namespace(queue=queue))
-  out = capsys.readouterr().out
-  assert "01 - x.mp3: filename doesn't match" not in out
-  # No "# was:" disc number to excuse it.
-  assert "02 - y.mp3: filename doesn't match its new track number 3" \
-      in out
+  assert "No inconsistencies found" in capsys.readouterr().out
 
 
 def test_dry_runs_change_nothing(tmp_path, capsys):

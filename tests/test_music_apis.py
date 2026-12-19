@@ -98,9 +98,9 @@ def jpeg_bytes():
 def test_recognize_via_musicbrainz_text(fake_mb):
   assert musicbrainz.recognize_via_musicbrainz_text("Artist A", "Album") == {
       1: {"title": "First Song", "artists": ["Artist A"],
-          "genre": "Hip Hop"},
+          "genre": "Hip Hop", "disc": 1, "disc_position": 1},
       2: {"title": "Second Song", "artists": ["Artist A", "Guest"],
-          "genre": "Hip Hop"},
+          "genre": "Hip Hop", "disc": 1, "disc_position": 2},
   }
   assert fake_mb.searches == [("Artist A", "Album")]
 
@@ -121,6 +121,7 @@ def test_recognize_numbers_later_media_after_earlier_ones(fake_mb,
   assert {pos: data["title"] for pos, data in song_map.items()} == {
       1: "A1", 2: "A2", 3: "A3", 4: "B1", 5: "B2",
   }
+  assert (song_map[5]["disc"], song_map[5]["disc_position"]) == (2, 2)
 
 
 def test_genre_falls_back_to_artist_tags(fake_mb, monkeypatch):
@@ -371,25 +372,25 @@ def test_scan_writes_null_genre_for_untagged_albums(fake_mb,
 
 
 @needs_ffmpeg
-def test_scan_numbers_disc_folders_across_the_album(fake_mb,
-                                                    tmp_path, answer,
-                                                    capsys):
+def test_scan_keeps_disc_folders_numbered_per_disc(fake_mb,
+                                                   tmp_path, answer,
+                                                   capsys):
   root = tmp_path / "root"
   first = "Artist A/Album/Disc 1/01 - first song.mp3"
   second = "Artist A/Album/Disc 2/01 - second song.mp3"
   make_audio(root / first,
              "-metadata", "title=First Song", "-metadata", "track=1")
-  make_audio(root / second,
-             "-metadata", "title=Second Song", "-metadata", "track=1")
+  make_audio(root / second, "-metadata", "track=2")
   queue = tmp_path / "q.yml"
   scan.run_scan(music_scan_args(root, queue, musicbrainz=True))
   entries = load_queue(queue)
+  # One MusicBrainz medium holds both discs' songs.
   assert fake_mb.searches == [("Artist A", "Album")]
   assert entries[first]["tracknumber"] == 1
   assert entries[second] == {
       "type": "song", "album": "Album", "artist": "Artist A, Guest",
       "genre": "Hip Hop",
-      "title": "Second Song", "tracknumber": 2,
+      "title": "Second Song", "tracknumber": 1,
   }
   capsys.readouterr()
 
@@ -400,28 +401,119 @@ def test_scan_numbers_disc_folders_across_the_album(fake_mb,
   assert "No inconsistencies found" in out
 
 
-def test_album_identity(tmp_path):
+def touch_songs(folder, *stems):
+  folder.mkdir(parents=True, exist_ok=True)
+  for stem in stems:
+    (folder / f"{stem}.mp3").touch()
+
+
+def test_album_layout_of_disc_folders(tmp_path):
   album = tmp_path / "Artist" / "Album"
-  for disc, count in (("Disc 1", 3), ("disc 2", 1)):
-    (album / disc).mkdir(parents=True)
-    for i in range(count):
-      (album / disc / f"{i + 1:02} - x.mp3").touch()
-  (tmp_path / "Artist" / "Solo" / "Disc 1").mkdir(parents=True)
-  assert music.album_identity(album / "Disc 1") == ("Album", 0)
-  assert music.album_identity(album / "disc 2") == ("Album", 3)
-  assert music.album_song_count(album / "disc 2") == 4
-  assert music.album_identity(tmp_path / "Artist" / "Solo" / "Disc 1") \
-      == ("Solo", 0)
+  touch_songs(album / "Disc 1", "01 - a", "02 - b", "03 - c")
+  touch_songs(album / "disc 2", "01 - d")
+  touch_songs(tmp_path / "Artist" / "Solo" / "Disc 1", "01 - x")
+  assert music.album_layout(album / "disc 2") == music.AlbumLayout(
+      "Album", 4, {1: 0, 2: 3}, disc_folder=2,
+  )
+  assert music.album_layout(tmp_path / "Artist" / "Solo" / "Disc 1") \
+      == music.AlbumLayout("Solo", 1, {1: 0}, disc_folder=1)
 
 
-def test_album_artist_and_group_key():
+def test_album_layout_of_album_numbered_disc_folder(tmp_path):
+  album = tmp_path / "Artist" / "Album"
+  touch_songs(album / "Disc 1", "01 - a", "02 - b")
+  touch_songs(album / "Disc 2", "03 - c", "04 - d")
+  layout = music.album_layout(album / "Disc 2")
+  assert layout.album_numbered
+  assert music.place_song(layout, "04 - d") == music.SongPlace("d", 2, 2)
+
+
+def test_album_layout_of_flat_folders(tmp_path):
+  prefixed = tmp_path / "A" / "Prefixed"
+  touch_songs(prefixed, "1-01 a", "1-02 b", "CD2.01 c")
+  layout = music.album_layout(prefixed)
+  assert layout == music.AlbumLayout(
+      "Prefixed", 3, {1: 0, 2: 2}, disc_prefixed=True,
+  )
+  assert music.place_song(layout, "CD2.01 c") == music.SongPlace("c", 1, 2)
+  repeated = tmp_path / "A" / "Repeated"
+  touch_songs(repeated, "01 a", "02 b", "01 c")
+  assert music.album_layout(repeated).repeated_numbers
+  # One "1-01" among plain numbers isn't a disc prefix.
+  mixed = tmp_path / "A" / "Mixed"
+  touch_songs(mixed, "01 a", "10-15 Minutes")
+  assert music.album_layout(mixed) == music.AlbumLayout("Mixed", 2)
+
+
+def test_album_artist():
   assert music.album_artist(Path("A/Album")) == "A"
   assert music.album_artist(Path("A/Album/Disc 2")) == "A"
-  assert music.album_group_key("A/Album/Disc 2/x.mp3") == Path("A/Album")
-  assert music.is_later_disc("A/Album/Disc 2/x.mp3")
-  assert not music.is_later_disc("A/Album/Disc 1/x.mp3")
-  # Sibling "(Disc N)" folders are albums of their own.
-  assert music.album_group_key("A/B (Disc 2)/x.mp3") == Path("A/B (Disc 2)")
+
+
+def song_map(*media):
+  """A song_map of media given as lists of titles."""
+  songs, offset = {}, 0
+  for disc, titles in enumerate(media, 1):
+    for position, title in enumerate(titles, 1):
+      songs[offset + position] = {
+          "title": title, "disc": disc, "disc_position": position,
+      }
+    offset += len(titles)
+  return songs
+
+
+def locate(songs, layout, stem):
+  """(position in songs, tracknumber to tag) for a filename `stem`."""
+  place = music.place_song(layout, stem)
+  pos = musicbrainz.locate_song(
+      songs, music.album_position(songs, layout, place), place.title,
+  )
+  return pos, music.track_tag(songs, layout, pos)
+
+
+def test_disc_folders_follow_lined_up_media():
+  songs = song_map(["A1", "A2"], ["B1", "B2"])
+  # Disc 1's folder lacks A2, so its own count would put "01" at A2.
+  layout = music.AlbumLayout("Album", 3, {1: 0, 2: 1}, disc_folder=2)
+  assert locate(songs, layout, "01 - whatever") == (3, 1)
+
+
+def test_disc_folders_count_files_when_media_differ():
+  # Four vinyl sides on MusicBrainz, two disc folders here.
+  songs = song_map(["A1"], ["B1"], ["C1"], ["D1"])
+  layout = music.AlbumLayout("Album", 4, {1: 0, 2: 2}, disc_folder=2)
+  assert locate(songs, layout, "02 - whatever") == (4, 2)
+
+
+def test_disc_folder_song_matching_another_disc_keeps_its_number():
+  songs = song_map(["A1", "A2"], ["B1"])
+  layout = music.AlbumLayout("Album", 3, {1: 0, 2: 2}, disc_folder=2)
+  assert locate(songs, layout, "A2") == (2, None)
+
+
+def test_flat_folders_number_across_the_album():
+  songs = song_map(["A1", "A2"], ["B1", "B2"])
+  prefixed = music.AlbumLayout("Album", 4, {1: 0, 2: 2},
+                               disc_prefixed=True)
+  assert locate(songs, prefixed, "2-01 whatever") == (3, 3)
+  repeated = music.AlbumLayout("Album", 4, repeated_numbers=True)
+  assert locate(songs, repeated, "01 b1") == (3, 3)
+  assert locate(songs, repeated, "01 a1") == (1, 1)
+  assert locate(song_map(["A1", "A2", "B1", "B2"]), prefixed,
+                "2-01 whatever") == (3, 3)
+
+
+@pytest.mark.parametrize("layout, stem, expected", [
+    (music.AlbumLayout("A", 2, {1: 0, 2: 1}, disc_folder=2), "01 x", 1),
+    (music.AlbumLayout("A", 2, {1: 0, 2: 1}, disc_prefixed=True),
+     "2-01 x", 2),
+    (music.AlbumLayout("A", 2, repeated_numbers=True), "01 x", None),
+    (music.AlbumLayout("A", 2), "02 x", 2),
+    (music.AlbumLayout("A", 2), "x", None),
+])
+def test_filename_track(layout, stem, expected):
+  place = music.place_song(layout, stem)
+  assert music.filename_track(layout, place) == expected
 
 
 # ---------------------------------------------------------------------------
