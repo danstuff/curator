@@ -1,6 +1,7 @@
 """The rip step: disc parsing, ripping each disc type with faked
 commands, resuming, and listening for discs."""
 
+import os
 import subprocess
 import threading
 import time
@@ -252,6 +253,64 @@ def test_audio_cd_resumes_after_failure(make_ctx):
   assert ripped == ["2"]
   assert "track 1/2 already ripped" in ctx.log.path.read_text()
   assert (ctx.root / "The Band" / "Album Name" / "track02.cdda.wav").exists()
+
+
+def held_lock(folder):
+  """An fd holding `folder`'s rip lock, as a running rip would."""
+  lock = os.open(folder, os.O_RDONLY)
+  assert ripper.try_lock(lock)
+  return lock
+
+
+def failed_audio_rip(make_ctx):
+  """A context whose CD rip failed at track 2, and its work folder."""
+  ctx = make_ctx(FakeDrive(PROPS_AUDIO, failing_tracks=(2,)))
+  assert not ripper.rip_disc(ctx, "/dev/sr0")
+  return ctx, ctx.inprogress / "The Band" / "Album Name"
+
+
+def test_reconnected_drive_resumes_once_old_rip_stops(make_ctx):
+  ctx, work = failed_audio_rip(make_ctx)
+  lock = held_lock(work)
+  drive = FakeDrive(PROPS_AUDIO)
+  drive.sleep = lambda secs: os.close(lock)
+  ctx.runner = drive
+  assert ripper.rip_disc(ctx, "/dev/sr1")
+  ripped = [c[4] for c in drive.commands("cdparanoia") if "-q" in c]
+  assert ripped == ["2"]
+  assert "waiting for the earlier rip" in ctx.log.path.read_text()
+  assert (ctx.root / "The Band" / "Album Name" / "track02.cdda.wav").exists()
+
+
+def test_reconnected_drive_skips_disc_finished_meanwhile(make_ctx):
+  ctx, work = failed_audio_rip(make_ctx)
+  lock = held_lock(work)
+  published = ctx.root / "Published"
+
+  def publish(secs):
+    (work / ripper.MARKER).unlink()
+    work.rename(published)
+    os.close(lock)
+
+  drive = FakeDrive(PROPS_AUDIO)
+  drive.sleep = publish
+  ctx.runner = drive
+  assert ripper.rip_disc(ctx, "/dev/sr1")
+  assert not [c for c in drive.commands("cdparanoia") if "-q" in c]
+  assert drive.commands("eject") == [["eject", "/dev/sr1"]]
+  assert files_under(published) == ["track01.cdda.wav"]
+
+
+def test_folder_locked_by_another_disc_is_skipped(make_ctx):
+  ctx, work = failed_audio_rip(make_ctx)
+  lock, other = held_lock(work), os.open(work, os.O_RDONLY)
+  try:
+    outcome = ripper.lock_work(ctx, "/dev/sr1", work, other, "audio other")
+  finally:
+    os.close(lock)
+    os.close(other)
+  assert outcome == ripper.BUSY
+  assert "already being ripped" in ctx.log.path.read_text()
 
 
 def test_unreadable_track_is_skipped(make_ctx):

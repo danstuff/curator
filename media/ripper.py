@@ -68,6 +68,10 @@ KILL_AFTER_SECS = 5
 LOST_DRIVE_ERRORS = ("No such device", "No medium found")
 # rip_track outcomes.
 RIPPED, UNREADABLE, FAILED = "ripped", "unreadable", "failed"
+# lock_work outcomes.
+LOCKED, BUSY, FINISHED = "locked", "busy", "finished"
+# How often a rip waiting for another to let go of its folder checks.
+LOCK_POLL_SECS = 5
 
 
 class Stopped(Exception):
@@ -602,6 +606,63 @@ def rip_names(ctx, dev, kind, details):
   return name, ctx.inprogress / (unfinished or work_name(ctx, name)), key
 
 
+def is_rip_of(work, key):
+  """True if `work` holds the unfinished rip of the disc with `key`."""
+  marker = work / MARKER
+  if not (key and marker.is_file()):
+    return False
+  return marker.read_text(encoding="utf-8").strip() == key
+
+
+def try_lock(lock):
+  """Take the exclusive lock on fd `lock`; False if it's held."""
+  try:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+  except BlockingIOError:
+    return False
+  return True
+
+
+def wait_for_lock(ctx, lock):
+  """Take the lock on fd `lock` once its holder lets go."""
+  # Deliberately unbounded: the other rip ends or the user quits.
+  while not try_lock(lock):
+    ctx.runner.sleep(LOCK_POLL_SECS)
+
+
+def lock_work(ctx, dev, work, lock, key):
+  """Lock `work`, open as fd `lock`: LOCKED, BUSY if another disc's
+  rip holds it, or FINISHED if this disc's rip finished meanwhile."""
+  if try_lock(lock):
+    return LOCKED
+  if not is_rip_of(work, key):
+    ctx.log(f"{dev}: {work} is already being ripped, skipping")
+    return BUSY
+  # The drive dropped off the bus and came back under a new name while
+  # its old rip was still running: take over once that rip ends.
+  ctx.log(f"{dev}: waiting for the earlier rip of this disc to stop")
+  wait_for_lock(ctx, lock)
+  if is_rip_of(work, key):
+    return LOCKED
+  ctx.log(f"{dev}: the earlier rip of this disc finished")
+  return FINISHED
+
+
+def rip_work(ctx, dev, kind, details, name, work, key):
+  """Rip the disc into locked `work`, eject it and publish the rip.
+  True on success."""
+  if key:
+    (work / MARKER).write_text(key + "\n", encoding="utf-8")
+  ctx.log(f"{dev}: ripping {kind} disc to {work}")
+  ok = RIPPERS[kind](ctx, dev, work, Path(name).name, details)
+  eject_disc(ctx, dev)
+  if ok:
+    publish(ctx, dev, work, name, kind)
+  else:
+    ctx.log(f"{dev}: rip FAILED, reinsert the disc to resume ({work})")
+  return ok
+
+
 def rip_disc(ctx, dev):
   """Rip the disc in `dev`, then eject it. True on success."""
   props = probe(ctx, dev)
@@ -611,24 +672,14 @@ def rip_disc(ctx, dev):
   kind, details = read_disc(ctx, dev, props)
   name, work, key = rip_names(ctx, dev, kind, details)
   work.mkdir(parents=True, exist_ok=True)
-  # A drive that drops off the bus can come back under a new name
-  # while its old rip is still running.
   lock = os.open(work, os.O_RDONLY)
   try:
-    try:
-      fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-      ctx.log(f"{dev}: {work} is already being ripped, skipping")
+    outcome = lock_work(ctx, dev, work, lock, key)
+    if outcome == BUSY:
       return False
-    if key:
-      (work / MARKER).write_text(key + "\n", encoding="utf-8")
-    ctx.log(f"{dev}: ripping {kind} disc to {work}")
-    ok = RIPPERS[kind](ctx, dev, work, Path(name).name, details)
-    eject_disc(ctx, dev)
-    if ok:
-      publish(ctx, dev, work, name, kind)
-    else:
-      ctx.log(f"{dev}: rip FAILED, reinsert the disc to resume ({work})")
-    return ok
+    if outcome == FINISHED:
+      eject_disc(ctx, dev)
+      return True
+    return rip_work(ctx, dev, kind, details, name, work, key)
   finally:
     os.close(lock)
