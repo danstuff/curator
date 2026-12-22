@@ -492,6 +492,7 @@ def test_watcher_rips_once_per_insertion(make_ctx, monkeypatch):
   ripped = []
   monkeypatch.setattr(rip, "rip_disc",
                       lambda ctx, dev: ripped.append(dev))
+  monkeypatch.setattr(rip, "drive_node", lambda dev: 1)
 
   def check(props):
     drive.props = props
@@ -503,6 +504,19 @@ def test_watcher_rips_once_per_insertion(make_ctx, monkeypatch):
   check(PROPS_AUDIO)
   check(PROPS_EMPTY)
   check(PROPS_AUDIO)
+  assert ripped == ["/dev/sr0", "/dev/sr0"]
+
+
+def test_watcher_rips_again_when_drive_reconnects(make_ctx, monkeypatch):
+  watcher = rip.Watcher(make_ctx(FakeDrive(PROPS_AUDIO)))
+  ripped = []
+  monkeypatch.setattr(rip, "rip_disc",
+                      lambda ctx, dev: ripped.append(dev))
+  for node in (1, 1, 2):
+    monkeypatch.setattr(rip, "drive_node", lambda dev: node)
+    watcher.check_drive("/dev/sr0")
+    for thread in list(watcher.threads.values()):
+      thread.join(5)
   assert ripped == ["/dev/sr0", "/dev/sr0"]
 
 

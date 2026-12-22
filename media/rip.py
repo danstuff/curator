@@ -63,6 +63,12 @@ def missing_tools(settings):
   return errors, warnings
 
 
+def drive_node(dev):
+  """Identifies `dev`'s device node, which is new each time the drive
+  reconnects."""
+  return os.stat(dev).st_ino
+
+
 def drives():
   """Every optical drive's device path."""
   return [
@@ -80,8 +86,8 @@ class Watcher:
 
   def __init__(self, ctx):
     self.ctx = ctx
-    # Drives whose current disc was already handled.
-    self.seen = set()
+    # {drive: its node} for drives whose current disc was handled.
+    self.seen = {}
     self.threads = {}
 
   def check_drive(self, dev):
@@ -90,11 +96,14 @@ class Watcher:
       return
     self.threads.pop(dev, None)
     if not has_media(probe(self.ctx, dev)):
-      self.seen.discard(dev)
+      self.seen.pop(dev, None)
       return
-    if dev in self.seen:
+    # A drive that reconnects under the same name gets a new node, and
+    # its disc needs its interrupted rip resumed.
+    node = drive_node(dev)
+    if self.seen.get(dev) == node:
       return
-    self.seen.add(dev)
+    self.seen[dev] = node
     self.ctx.log(f"{dev}: disc detected")
     thread = threading.Thread(target=self.rip, args=(dev,), daemon=True)
     self.threads[dev] = thread
